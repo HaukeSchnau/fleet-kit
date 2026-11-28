@@ -35,7 +35,10 @@ export interface Budget {
   cpuWeight?: number
   ioWeight?: number
   swap?: Size
-  /** Ceiling for one job or session inside the class; consumers derive their slot counts from it. */
+  /**
+   * What one job or session of the class is planned at; consumers derive their slot counts from it.
+   * A consumer may also cap each one there, as T3 does its sessions.
+   */
   each?: Size
 }
 

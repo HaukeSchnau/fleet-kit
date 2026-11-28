@@ -32,7 +32,9 @@ const all = hosts({
     domain: "desk.example.net",
     resources: { cpu: 16, memory: "32G", reserve: "2G" },
     networks: { "home-lan": { address: "192.168.1.10" }, tailnet: { address: "100.64.0.3" } },
-    budgets: { agents: { memory: "16G", each: "4G" }, builds: { memory: "8G" } },
+    budgets: { agents: { memory: "16G", each: "4G" }, ci: { memory: "6G", each: "2G" }, builds: { memory: "8G", high: "none" } },
+    // CI and builds rarely peak together, so they share one ceiling.
+    batch: { memory: "10G", high: "none", classes: ["ci", "builds"] },
   },
   laptop: {
     platform: "darwin",

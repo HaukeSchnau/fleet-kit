@@ -542,7 +542,14 @@
         "paths": [],
         "target": "object-store"
       },
-      "ceilings": 29259464704,
+      "batch": {
+        "classes": [
+          "builds",
+          "ci"
+        ],
+        "memory": 10737418240
+      },
+      "ceilings": 31406948352,
       "cpu": 16,
       "deployedBy": "infra",
       "health": {
@@ -589,8 +596,12 @@
           "memory": 17179869184
         },
         "builds": {
-          "high": 7730941132,
           "memory": 8589934592
+        },
+        "ci": {
+          "each": 2147483648,
+          "high": 5798205849,
+          "memory": 6442450944
         },
         "services": {
           "high": 1207959552,

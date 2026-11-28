@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 4, 2026-11-28
+
+- feat(realizers): the NixOS realizer makes each budgeted class a systemd slice, with the batch as its classes' parent
+
 ## Snapshot 3, 2026-11-27
 
 - feat(ci): main keeps the built explorer as the pages step's output

@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 6, 2026-11-30
+
+- fix(slices): only jobs run below a MemoryHigh
+
 ## Snapshot 5, 2026-11-30
 
 - feat(backup): each host's backup comes from the state the fleet model declares

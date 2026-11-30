@@ -85,7 +85,8 @@
 
         # The NixOS realizer gives each class desk budgets a slice, the batch's members below the
         # batch's, that a later switch may drop without stopping it, and keeps a batch member there
-        # when a module points it elsewhere.
+        # when a module points it elsewhere. It refuses a unit that keeps running below a class's
+        # MemoryHigh, such as a CI agent beside its jobs.
         realizer-slices =
           let
             eval =
@@ -105,8 +106,30 @@
                     options.systemd.slices = lib.mkOption {
                       type = lib.types.attrsOf (
                         lib.types.submodule {
-                          options.sliceConfig = lib.mkOption { type = lib.types.attrs; };
-                          options.unitConfig = lib.mkOption { type = lib.types.attrs; };
+                          options.sliceConfig = lib.mkOption {
+                            type = lib.types.attrs;
+                            default = { };
+                          };
+                          options.unitConfig = lib.mkOption {
+                            type = lib.types.attrs;
+                            default = { };
+                          };
+                        }
+                      );
+                    };
+                    options.systemd.services = lib.mkOption {
+                      default = { };
+                      type = lib.types.attrsOf (
+                        lib.types.submodule {
+                          options = {
+                            enable = lib.mkOption { default = true; };
+                            wantedBy = lib.mkOption { default = [ ]; };
+                            requiredBy = lib.mkOption { default = [ ]; };
+                            serviceConfig = lib.mkOption {
+                              type = lib.types.attrs;
+                              default = { };
+                            };
+                          };
                         }
                       );
                     };
@@ -116,6 +139,46 @@
                 ];
               }).config;
             desk = eval { };
+            # A unit that keeps running, such as a CI agent, and a job of its in a slice of their own.
+            agent = slice: {
+              wantedBy = [ "multi-user.target" ];
+              serviceConfig = {
+                Restart = "always";
+                Slice = slice;
+              };
+            };
+            job.serviceConfig.Slice = "fleet-batch-ci-jobs.slice";
+            jobsHigh.systemd.slices.fleet-batch-ci-jobs.sliceConfig.MemoryHigh = "4G";
+            # The agent beside its jobs, below the class's MemoryHigh; systemd takes the last Slice=.
+            together = eval {
+              systemd.services = {
+                agent = agent [
+                  "system.slice"
+                  "fleet-batch-ci.slice"
+                ];
+                "job@" = job;
+              };
+            };
+            apart = eval {
+              systemd.services = {
+                agent = agent "system.slice";
+                "job@" = job;
+              };
+            };
+            # Only the jobs' slice takes the class's MemoryHigh, so a unit that keeps running may stay
+            # in the class, but not below the jobs'.
+            jobsThrottled =
+              slice:
+              eval {
+                imports = [ jobsHigh ];
+                fleetModel.slices.ci.high = null;
+                systemd.services = {
+                  agent = agent slice;
+                  "job@" = job;
+                };
+              };
+            inClass = jobsThrottled "fleet-batch-ci.slice";
+            inJobs = jobsThrottled "fleet-batch-ci-jobs.slice";
             slices = lib.mapAttrs (_: s: s.sliceConfig) desk.systemd.slices;
             stoppable = lib.attrNames (
               lib.filterAttrs (_: s: s.unitConfig.X-StopOnRemoval or true) desk.systemd.slices
@@ -147,7 +210,16 @@
               ++ lib.optional (
                 !(moved.systemd.slices ? user) || moved.systemd.slices ? fleet-agents
               ) "agents didn't move to user.slice"
-              ++ lib.optional (failed strayed == [ ]) "a batch member left the batch unnoticed";
+              ++ lib.optional (failed strayed == [ ]) "a batch member left the batch unnoticed"
+              ++ lib.optional (failed together == [ ]) "an agent below ci's MemoryHigh passed"
+              ++ lib.optional (failed apart != [ ]) "an agent outside the class fails ${toString (failed apart)}"
+              ++ lib.optional (
+                inClass.systemd.slices.fleet-batch-ci.sliceConfig ? MemoryHigh
+              ) "ci's slice kept its MemoryHigh with high = null"
+              ++ lib.optional (
+                failed inClass != [ ]
+              ) "an agent in an unthrottled ci slice fails ${toString (failed inClass)}"
+              ++ lib.optional (failed inJobs == [ ]) "an agent below the jobs' MemoryHigh passed";
           in
           pkgs.runCommand "realizer-slices" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then

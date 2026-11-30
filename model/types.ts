@@ -29,7 +29,9 @@ export interface Budget {
   /**
    * Throttle point (MemoryHigh). Defaults to 90 % of memory. "none" leaves the class unthrottled:
    * Nix builds share their cgroup with the daemon workers every evaluation talks to, so throttling
-   * the builds stalls evaluations too.
+   * the builds stalls evaluations too. Below a MemoryHigh run only jobs, units that end by themselves:
+   * the NixOS realizer refuses a unit that keeps running there, such as an agent that holds a
+   * connection, which the throttle would stall with the jobs.
    */
   high?: Size | "none"
   cpuWeight?: number
@@ -42,7 +44,7 @@ export interface Budget {
   each?: Size
 }
 
-/** Workload classes besides `services`, whose budget is the sum of the services' own. */
+/** Workload classes besides `services`, whose budget is the sum of the services' own, unthrottled. */
 export type HostClass = "agents" | "ci" | "builds" | "maintenance"
 
 export interface HostNetwork {

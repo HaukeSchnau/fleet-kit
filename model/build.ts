@@ -204,11 +204,9 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         if (route) hosts[host].health.http.push({ instance: id, url: `https://${route.fqdn}${s.health.http}` })
         else find("health", "error", id, `health.http is set, but ${name} has no route on ${host} to probe`)
       }
-      if (budget) {
-        const sv = (hosts[host].slices.services ??= { memory: 0, high: 0 })
-        sv.memory += bytes(budget.memory)
-        sv.high = Math.floor(sv.memory * 0.9)
-      }
+      // Unthrottled: a MemoryHigh stalls everything below it once the slice goes over, so one
+      // service's growth would stall the others. Each service keeps its unit's own limits.
+      if (budget) (hosts[host].slices.services ??= { memory: 0 }).memory += bytes(budget.memory)
     }
   }
 

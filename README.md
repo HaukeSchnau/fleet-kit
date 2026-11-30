@@ -35,6 +35,7 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, and their D2 |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, and its backup |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -43,6 +44,13 @@ Copy `example/`. `hosts.ts` declares the hosts, and its keys become the `HostNam
 service that names a host that doesn't exist fails to type-check. Each service is a folder with a
 `service.ts`, and `build.ts` finds them. A service's `uses` names what it connects to, in the
 direction of the connection. Its `secrets` name keys and never hold values.
+
+Each piece of `state` says what it is, and that decides how the host's backup takes it. `files`
+are read as they are, a `sqlite` database is staged as a consistent copy, a `postgres` database is
+dumped, and a `cache` or `regenerable` state stays out. The NixOS realizer fills a host's restic job
+(`fleetModel.backup.job`) from that. Before each backup it also looks for live SQLite and DuckDB
+files the job would read that nothing declares, leaves them out, and counts them in
+`restic_backup_undeclared_databases`.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

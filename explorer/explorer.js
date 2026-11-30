@@ -32,6 +32,8 @@ const fleet = await (await fetch("fleet.json")).json()
 // Every node any edge or entity names, with a label, a kind and a second line.
 const nodes = new Map()
 const node = (id, n) => { if (!nodes.has(id)) nodes.set(id, { id, ...n }) }
+const stateLabel = (st) => st.path ?? `database ${st.database}`
+const stateSub = (st) => (st.kind === "cache" || st.kind === "regenerable" ? `${st.kind}, not backed up` : st.kind === "files" ? st.backup : `${st.kind} · ${st.backup}`)
 for (const [name, host] of Object.entries(fleet.hosts)) {
   const spec = [host.system, host.cpu && `${host.cpu} CPU`, host.memory && gib(host.memory)].filter(Boolean).join(" · ")
   node(`host:${name}`, { kind: "host", label: name, sub: spec, host })
@@ -42,11 +44,11 @@ for (const [id, i] of Object.entries(fleet.instances)) {
   node(id, { kind: "instance", label: i.service, sub: i.slice ? gib(i.slice.memory) : "", hostName: i.host, realizer: i.realizer, inst: i })
   for (const r of i.routes)
     node(`route:${r.fqdn}`, { kind: "route", label: r.fqdn, sub: [r.visibility, r.runtime && "runtime", r.static && "static"].filter(Boolean).join(" · "), hostName: i.host, visibility: r.visibility, runtime: r.runtime, realizer: r.runtime ? "runtime" : "nix" })
-  for (const st of i.state) node(`state:${id}:${st.name}`, { kind: "state", label: st.path, sub: st.backup, hostName: i.host })
+  for (const st of i.state) node(`state:${id}:${st.name}`, { kind: "state", label: stateLabel(st), sub: stateSub(st), hostName: i.host })
   for (const sec of i.secrets) node(`secret:${sec}`, { kind: "secret", label: sec, sub: "secret" })
 }
 for (const [name, host] of Object.entries(fleet.hosts))
-  for (const st of host.state) node(`state:${name}:${st.name}`, { kind: "state", label: st.path, sub: st.backup, hostName: name })
+  for (const st of host.state) node(`state:${name}:${st.name}`, { kind: "state", label: stateLabel(st), sub: stateSub(st), hostName: name })
 for (const e of fleet.edges) for (const id of [e.from, e.to]) node(id, { kind: id.split(":")[0], label: id.slice(id.indexOf(":") + 1), sub: "" })
 const nameOf = (n) => (n.kind === "instance" ? `${n.label} on ${n.hostName}` : n.label)
 

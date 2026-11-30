@@ -24,6 +24,10 @@ const all = hosts({
     networks: { internet: {}, tailnet: { address: "100.64.0.2" } },
     budgets: { builds: { memory: "4G", swap: "2G" } },
     health: { units: ["forge.service"] },
+    state: {
+      postgresql: { path: "/var/lib/postgresql", backup: { none: "the cluster's files; its databases are dumped" } },
+      "build-cache": { kind: "cache", path: "/root/.cache" },
+    },
   },
   desk: {
     platform: "nixos",

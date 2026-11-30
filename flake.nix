@@ -93,7 +93,7 @@
               (lib.evalModules {
                 modules = [
                   ./realizers/model.nix
-                  ./realizers/nixos
+                  ./realizers/nixos/slices.nix
                   {
                     fleetModel = {
                       resolved = example;
@@ -150,6 +150,170 @@
               ++ lib.optional (failed strayed == [ ]) "a batch member left the batch unnoticed";
           in
           pkgs.runCommand "realizer-slices" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The backup's scripts: staging copies, the walk leaves out what restic leaves out, and the
+        # check finds live databases that nothing declares.
+        realizer-backup-scripts =
+          pkgs.runCommand "realizer-backup-scripts"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.restic
+              ];
+            }
+            ''
+              cp ${./realizers/nixos}/*.py .
+              python3 sqlite-backup-test.py
+              python3 backup-databases-test.py
+              touch $out
+            '';
+
+        # The NixOS realizer fills a host's restic job from its share of fleet.json: paths, exclusions,
+        # SQLite staging and the check after the job's own preparation, and PostgreSQL dumps before it.
+        realizer-backup =
+          let
+            eval =
+              host: extra:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/nixos/backup.nix
+                  {
+                    _module.args.pkgs = pkgs;
+                    fleetModel = {
+                      resolved = example;
+                      inherit host;
+                    };
+                  }
+                  # The NixOS options the realizer sets.
+                  (
+                    { lib, ... }:
+                    let
+                      inherit (lib) mkOption types;
+                      strings = mkOption {
+                        type = types.listOf types.str;
+                        default = [ ];
+                      };
+                    in
+                    {
+                      options = {
+                        services.restic.backups = mkOption {
+                          type = types.attrsOf (
+                            types.submodule {
+                              options = {
+                                paths = strings;
+                                exclude = strings;
+                                extraBackupArgs = strings;
+                              };
+                            }
+                          );
+                          default = { };
+                        };
+                        systemd.services = mkOption {
+                          type = types.attrsOf (
+                            types.submodule {
+                              options = {
+                                serviceConfig.ExecStartPre = mkOption {
+                                  type = types.listOf types.package;
+                                  default = [ ];
+                                };
+                              };
+                            }
+                          );
+                          default = { };
+                        };
+                        services.postgresql.enable = mkOption { default = true; };
+                        systemd.package = mkOption { default = pkgs.systemd; };
+                        services.postgresqlBackup = {
+                          enable = mkOption { default = false; };
+                          databases = strings;
+                          location = mkOption { default = "/var/backup/postgresql"; };
+                          compression = mkOption { default = "gzip"; };
+                        };
+                        assertions = mkOption {
+                          type = types.listOf types.attrs;
+                          default = [ ];
+                        };
+                      };
+                    }
+                  )
+                  { fleetModel.backup.job = host; }
+                  extra
+                ];
+              }).config;
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            edge = eval "edge" { };
+            core = eval "core" { };
+            job = edge.services.restic.backups.edge;
+            steps = map (p: p.name) edge.systemd.services.restic-backups-edge.serviceConfig.ExecStartPre;
+            hourly = eval "edge" {
+              fleetModel.resolved = lib.mkForce (
+                lib.recursiveUpdate example {
+                  hosts.edge.state = [
+                    {
+                      name = "often";
+                      kind = "files";
+                      path = "/srv/often";
+                      backup = "hourly";
+                    }
+                  ];
+                }
+              );
+            };
+            unset = eval "edge" { fleetModel.backup.job = lib.mkForce null; };
+            problems =
+              lib.optional (
+                lib.sort lib.lessThan job.paths != [
+                  "/etc/ssh"
+                  "/var/backup/sqlite"
+                  "/var/lib/ci"
+                ]
+              ) "edge reads ${toString job.paths}"
+              ++ lib.optional (
+                !lib.elem "/var/lib/ci/queue.db-wal" job.exclude || !lib.elem "/var/lib/ci/workspaces" job.exclude
+              ) "edge reads its live queue or its workspaces"
+              ++ lib.optional (
+                steps != [
+                  "restic-backups-edge-stage-databases"
+                  "restic-backups-edge-check-databases"
+                ]
+              ) "edge's job prepares with ${toString steps}"
+              ++ lib.optional (
+                !lib.elem "/run/restic-backups-edge/undeclared-databases" job.extraBackupArgs
+              ) "edge's job doesn't leave out undeclared databases"
+              ++ lib.optional (
+                core.services.postgresqlBackup.databases != [ "forge" ]
+              ) "core dumps ${toString core.services.postgresqlBackup.databases}"
+              ++ lib.optional (
+                map (p: p.name) core.systemd.services.restic-backups-core.serviceConfig.ExecStartPre != [
+                  "restic-backups-core-stage-databases"
+                  "restic-backups-core-check-databases"
+                ]
+              ) "core's job doesn't dump before it reads"
+              ++ lib.optional (
+                !lib.elem "/var/backup/postgresql/forge.sql.gz" core.services.restic.backups.core.paths
+              ) "core leaves out its dump"
+              ++ lib.optional (
+                core.services.restic.backups.core.exclude != [
+                  "/root/.cache"
+                  "/var/lib/postgresql"
+                ]
+              ) "core reads ${toString core.services.restic.backups.core.exclude}"
+              ++
+                lib.optional (failed edge != [ ] || failed core != [ ])
+                  "fails ${toString (failed edge ++ failed core)}"
+              ++ lib.optional (failed hourly == [ ]) "hourly state passed unnoticed"
+              ++ lib.optional (
+                unset.services.restic.backups != { } || unset.systemd.services != { }
+              ) "a host without a job got a backup";
+          in
+          pkgs.runCommand "realizer-backup" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
               printf '%s\n' "$problems" >&2
               exit 1

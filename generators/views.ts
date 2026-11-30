@@ -34,7 +34,7 @@ export function viewGraph(fleet: ResolvedFleet, view: View): ViewGraph {
       const inst = fleet.instances[owner]
       const host = inst ? inst.host : owner
       const st = (inst ? inst.state : fleet.hosts[owner]?.state ?? []).find((s) => s.name === name)
-      return { id, label: st?.path ?? rest, kind, ...(view.groupByHost && { host }) }
+      return { id, label: st?.path ?? st?.database ?? rest, kind, ...(view.groupByHost && { host }) }
     }
     if (kind === "route") {
       const host = Object.entries(fleet.hosts).find(([, h]) => h.routes.some((r) => r.fqdn === rest))?.[0]

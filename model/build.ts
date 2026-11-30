@@ -1,7 +1,7 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
 import type { Budget, FleetInput, HostClass, Realizer, Service, Size, State } from "./types.ts"
-import type { Edge, Finding, Instance, ResolvedFleet, ResolvedHost, ResolvedRoute, Slice } from "./resolved.ts"
+import type { Edge, Finding, HostBackup, Instance, ResolvedFleet, ResolvedHost, ResolvedRoute, ResolvedState, Slice } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
 export const bytes = (s: Size): number => Math.round(parseFloat(s) * UNIT[s.slice(-1)])
@@ -21,7 +21,27 @@ export interface BuildOptions {
 }
 
 const hostsOf = (s: Service): string[] => (Array.isArray(s.host) ? s.host : [s.host])
-const backupOf = (st: State): "hourly" | "daily" | "none" => (typeof st.backup === "string" ? st.backup : "none")
+const resolveState = ([name, st]: [string, State]): ResolvedState => {
+  const kind = st.kind ?? "files"
+  const backup = !("backup" in st) || typeof st.backup !== "string" ? "none" : st.backup
+  return { name, kind, ...("path" in st && { path: st.path }), ...("database" in st && { database: st.database }), backup }
+}
+/** SQLite writes these beside a database; a copy of the database alone, or of them alone, is torn. */
+const sqliteFiles = (path: string) => [path, `${path}-wal`, `${path}-shm`, `${path}-journal`]
+/** Adds a piece of state to what its host's backup takes. */
+function backUp(b: HostBackup, st: ResolvedState) {
+  const add = (list: string[], ...items: string[]) => items.forEach((i) => list.includes(i) || list.push(i))
+  if (st.kind === "postgres") {
+    if (st.backup !== "none") add(b.postgres, st.database!)
+    return
+  }
+  const path = st.path!
+  if (st.kind === "sqlite") {
+    add(b.exclude, ...sqliteFiles(path))
+    if (st.backup !== "none") add(b.sqlite, path)
+  } else if (st.backup === "none") add(b.exclude, path)
+  else add(b.paths, path)
+}
 const budgetOn = (s: Service, host: string): Budget | undefined =>
   !s.budget ? undefined : "memory" in s.budget ? (s.budget as Budget) : (s.budget as Record<string, Budget | undefined>)[host]
 const secretsOn = (s: Service, host: string): string[] =>
@@ -106,7 +126,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     if (h.provider && ref("references", `host:${name}`, "provider", h.provider, extNames)) edge("hostedBy", `host:${name}`, `ext:${h.provider}`, false)
     const slices: ResolvedHost["slices"] = {}
     for (const [cls, b] of Object.entries(h.budgets ?? {}) as [HostClass, Budget][]) slices[cls] = slice(b)
-    const state = Object.entries(h.state ?? {}).sort(byId).map(([n, st]) => ({ name: n, path: st.path, backup: backupOf(st) }))
+    const state = Object.entries(h.state ?? {}).sort(byId).map(resolveState)
     for (const st of state) {
       const sid = `state:${name}:${st.name}`
       realizers[sid] = "nix"
@@ -122,9 +142,10 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       ceilings: 0,
       instances: [], slices, routes: [], state,
       ...(h.batch && { batch: { ...slice(h.batch), classes: [...new Set(h.batch.classes)].sort() } }),
-      backup: { ...(input.backup && { target: input.backup.target }), paths: [...new Set(state.filter((st) => st.backup !== "none").map((st) => st.path))] },
+      backup: { ...(input.backup && { target: input.backup.target }), paths: [], exclude: [], sqlite: [], postgres: [] },
       secrets: [], health: { units: [...(h.health?.units ?? [])].sort(), http: [] },
     }
+    for (const st of state) backUp(hosts[name].backup, st)
   }
 
   // Instances
@@ -154,7 +175,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         endpoints: Object.entries(s.endpoints ?? {}).sort(byId).map(([n, e]) => ({
           name: n, port: e.protocol === "ssh" ? hosts[host].ssh.port : e.port, protocol: e.protocol, visibility: e.visibility,
         })),
-        state: Object.entries(s.state ?? {}).sort(byId).map(([n, st]) => ({ name: n, path: st.path, backup: backupOf(st) })),
+        state: Object.entries(s.state ?? {}).sort(byId).map(resolveState),
         secrets: secretsOn(s, host).sort(), uses: [],
         ...(budget && { slice: slice(budget) }),
       }
@@ -170,10 +191,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         const sid = `state:${id}:${st.name}`
         realizers[sid] = "nix"
         edge("storesIn", id, sid, false)
-        if (st.backup !== "none") {
-          if (!hosts[host].backup.paths.includes(st.path)) hosts[host].backup.paths.push(st.path)
-          if (input.backup) edge("backedUpTo", sid, `ext:${input.backup.target}`, true)
-        }
+        backUp(hosts[host].backup, st)
+        if (input.backup && st.backup !== "none") edge("backedUpTo", sid, `ext:${input.backup.target}`, true)
       }
       for (const sec of instances[id].secrets) {
         realizers[`secret:${sec}`] = "nix"
@@ -263,7 +282,11 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       find("accepted", "error", a.id, `accepted, but the finding no longer exists; remove the acceptance ("${a.reason}")`)
 
   for (const h of Object.values(hosts)) {
-    h.instances.sort(); h.routes.sort((a, b) => (a.fqdn < b.fqdn ? -1 : 1)); h.backup.paths.sort(); h.secrets.sort()
+    h.instances.sort(); h.routes.sort((a, b) => (a.fqdn < b.fqdn ? -1 : 1)); h.secrets.sort()
+    // A path inside another one comes along with it.
+    const plain = h.backup.paths.filter((p) => !/[*?[]/.test(p))
+    h.backup.paths = h.backup.paths.filter((p) => !plain.some((q) => p.startsWith(`${q === "/" ? "" : q}/`)))
+    for (const list of [h.backup.paths, h.backup.exclude, h.backup.sqlite, h.backup.postgres]) list.sort()
     h.health.http.sort((a, b) => (a.instance < b.instance ? -1 : 1))
   }
   const coverage: Record<Realizer, number> = { nix: 0, stack: 0, runtime: 0, manual: 0 }

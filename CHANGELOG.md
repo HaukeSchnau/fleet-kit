@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 5, 2026-11-30
+
+- feat(backup): each host's backup comes from the state the fleet model declares
+
 ## Snapshot 4, 2026-11-28
 
 - feat(realizers): the NixOS realizer makes each budgeted class a systemd slice, with the batch as its classes' parent

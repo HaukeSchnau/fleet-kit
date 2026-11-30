@@ -1,11 +1,17 @@
 {
   "coverage": {
     "manual": 4,
-    "nix": 27,
+    "nix": 32,
     "runtime": 1,
     "stack": 2
   },
   "edges": [
+    {
+      "derived": true,
+      "from": "state:ci@edge:queue",
+      "kind": "backedUpTo",
+      "to": "ext:object-store"
+    },
     {
       "derived": true,
       "from": "state:ci@edge:runs",
@@ -15,6 +21,12 @@
     {
       "derived": true,
       "from": "state:edge:ssh-host-keys",
+      "kind": "backedUpTo",
+      "to": "ext:object-store"
+    },
+    {
+      "derived": true,
+      "from": "state:forge@core:database",
       "kind": "backedUpTo",
       "to": "ext:object-store"
     },
@@ -307,13 +319,43 @@
       "derived": false,
       "from": "ci@edge",
       "kind": "storesIn",
+      "to": "state:ci@edge:queue"
+    },
+    {
+      "derived": false,
+      "from": "ci@edge",
+      "kind": "storesIn",
       "to": "state:ci@edge:runs"
+    },
+    {
+      "derived": false,
+      "from": "ci@edge",
+      "kind": "storesIn",
+      "to": "state:ci@edge:workspaces"
+    },
+    {
+      "derived": false,
+      "from": "forge@core",
+      "kind": "storesIn",
+      "to": "state:forge@core:database"
     },
     {
       "derived": false,
       "from": "forge@core",
       "kind": "storesIn",
       "to": "state:forge@core:repositories"
+    },
+    {
+      "derived": false,
+      "from": "host:core",
+      "kind": "storesIn",
+      "to": "state:core:build-cache"
+    },
+    {
+      "derived": false,
+      "from": "host:core",
+      "kind": "storesIn",
+      "to": "state:core:postgresql"
     },
     {
       "derived": false,
@@ -472,9 +514,17 @@
   "hosts": {
     "core": {
       "backup": {
+        "exclude": [
+          "/root/.cache",
+          "/var/lib/postgresql"
+        ],
         "paths": [
           "/var/lib/forge"
         ],
+        "postgres": [
+          "forge"
+        ],
+        "sqlite": [],
         "target": "object-store"
       },
       "ceilings": 6442450944,
@@ -534,12 +584,31 @@
       "ssh": {
         "port": 22
       },
-      "state": [],
+      "state": [
+        {
+          "backup": "none",
+          "kind": "cache",
+          "name": "build-cache",
+          "path": "/root/.cache"
+        },
+        {
+          "backup": "none",
+          "kind": "files",
+          "name": "postgresql",
+          "path": "/var/lib/postgresql"
+        }
+      ],
       "system": "aarch64-linux"
     },
     "desk": {
       "backup": {
+        "exclude": [
+          "/home/agents",
+          "/var/cache/builds"
+        ],
         "paths": [],
+        "postgres": [],
+        "sqlite": [],
         "target": "object-store"
       },
       "batch": {
@@ -616,9 +685,20 @@
     },
     "edge": {
       "backup": {
+        "exclude": [
+          "/var/lib/ci/queue.db",
+          "/var/lib/ci/queue.db-journal",
+          "/var/lib/ci/queue.db-shm",
+          "/var/lib/ci/queue.db-wal",
+          "/var/lib/ci/workspaces"
+        ],
         "paths": [
           "/etc/ssh",
           "/var/lib/ci"
+        ],
+        "postgres": [],
+        "sqlite": [
+          "/var/lib/ci/queue.db"
         ],
         "target": "object-store"
       },
@@ -686,6 +766,7 @@
       "state": [
         {
           "backup": "daily",
+          "kind": "files",
           "name": "ssh-host-keys",
           "path": "/etc/ssh"
         }
@@ -694,7 +775,12 @@
     },
     "laptop": {
       "backup": {
+        "exclude": [
+          "/home/agents"
+        ],
         "paths": [],
+        "postgres": [],
+        "sqlite": [],
         "target": "object-store"
       },
       "ceilings": 0,
@@ -747,6 +833,7 @@
       "state": [
         {
           "backup": "none",
+          "kind": "files",
           "name": "workspaces",
           "path": "/home/agents"
         }
@@ -766,6 +853,7 @@
       "state": [
         {
           "backup": "none",
+          "kind": "files",
           "name": "workspaces",
           "path": "/home/agents"
         }
@@ -798,6 +886,7 @@
       "state": [
         {
           "backup": "none",
+          "kind": "files",
           "name": "store",
           "path": "/var/cache/builds"
         }
@@ -870,8 +959,21 @@
       "state": [
         {
           "backup": "daily",
+          "kind": "sqlite",
+          "name": "queue",
+          "path": "/var/lib/ci/queue.db"
+        },
+        {
+          "backup": "daily",
+          "kind": "files",
           "name": "runs",
           "path": "/var/lib/ci"
+        },
+        {
+          "backup": "none",
+          "kind": "regenerable",
+          "name": "workspaces",
+          "path": "/var/lib/ci/workspaces"
         }
       ],
       "uses": [
@@ -909,7 +1011,14 @@
       },
       "state": [
         {
-          "backup": "hourly",
+          "backup": "daily",
+          "database": "forge",
+          "kind": "postgres",
+          "name": "database"
+        },
+        {
+          "backup": "daily",
+          "kind": "files",
           "name": "repositories",
           "path": "/var/lib/forge"
         }

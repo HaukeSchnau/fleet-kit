@@ -2,7 +2,7 @@
 // generators read. Every fact is resolved here: names are full, sizes are
 // bytes, references point at instances. Readers never derive fleet facts.
 
-import type { HostClass, Platform, Power, Realizer, System, Visibility } from "./types.ts"
+import type { HostClass, Platform, Power, Realizer, StateKind, System, Visibility } from "./types.ts"
 
 export interface ResolvedFleet {
   version: 1
@@ -38,11 +38,36 @@ export interface ResolvedHost {
   /** What this host's Caddy serves. */
   routes: ResolvedRoute[]
   /** State no service owns. */
-  state: { name: string; path: string; backup: "hourly" | "daily" | "none" }[]
-  backup: { target?: string; paths: string[] }
+  state: ResolvedState[]
+  /** What the host's backup takes, from its own state and its instances'. */
+  backup: HostBackup
   secrets: string[]
   /** What decides whether a switch succeeded. */
   health: { units: string[]; http: { instance: string; url: string }[] }
+}
+
+export interface ResolvedState {
+  name: string
+  kind: StateKind
+  /** A path or restic pattern; a PostgreSQL database has none. */
+  path?: string
+  /** The PostgreSQL database's name. */
+  database?: string
+  /** "none" for state the host's backup leaves out, caches and regenerable state included. */
+  backup: "hourly" | "daily" | "none"
+}
+
+export interface HostBackup {
+  target?: string
+  /** Read as they are. */
+  paths: string[]
+  /** Left out: caches, regenerable state, state without a backup, and the live SQLite databases
+   *  whose staged copies stand in for them, with their WAL, shared-memory and journal files. */
+  exclude: string[]
+  /** SQLite databases, or patterns of them, to stage as consistent copies before the backup. */
+  sqlite: string[]
+  /** PostgreSQL databases to dump before the backup. */
+  postgres: string[]
 }
 
 export interface Slice {
@@ -62,7 +87,7 @@ export interface Instance {
   realizer: Realizer
   routes: ResolvedRoute[]
   endpoints: { name: string; port: number; protocol: "tcp" | "udp" | "ssh"; visibility: Visibility }[]
-  state: { name: string; path: string; backup: "hourly" | "daily" | "none" }[]
+  state: ResolvedState[]
   secrets: string[]
   /** Instance ids or `ext:<name>`. */
   uses: string[]

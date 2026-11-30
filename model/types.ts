@@ -112,10 +112,28 @@ export type Endpoint =
   /** Reached through the host's own sshd, so it shares the host's SSH port. */
   | { protocol: "ssh"; visibility: Visibility }
 
-export interface State {
-  path: string
-  backup: "hourly" | "daily" | { none: string }
-}
+/** How often the host's backup takes state, or why it leaves the state out. */
+export type Backup = "hourly" | "daily" | { none: string }
+
+/**
+ * Something a host keeps, and what it is, which decides how the host's backup takes it. A path may
+ * be a restic pattern: `*` within a component, `**` across any number of them.
+ */
+export type State =
+  /** Files and directories, backed up as they are. The default kind. */
+  | { kind?: "files"; path: string; backup: Backup }
+  /**
+   * A SQLite database in WAL mode, which the backup stages as a consistent copy and reads instead of
+   * the live file. A pattern stages every database it matches.
+   */
+  | { kind: "sqlite"; path: string; backup: Backup }
+  /** A database in the host's PostgreSQL, which the backup dumps; the cluster's files stay out. */
+  | { kind: "postgres"; database: string; backup: Backup }
+  /** Kept out of the backup: a program rebuilds a cache on its own, and regenerable state is rebuilt
+   *  from elsewhere: clones, dependencies, images, build output. */
+  | { kind: "cache" | "regenerable"; path: string }
+
+export type StateKind = NonNullable<State["kind"]>
 
 export interface Service<H extends string = string> {
   /** One host, or several: each gets its own instance `<service>@<host>`. */

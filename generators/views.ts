@@ -15,6 +15,7 @@ export const views = {
   network: { question: "Which networks connect which machines?", edges: ["memberOf", "hostedBy", "provides"], groupByHost: false },
   secrets: { question: "Which instance reads which secret?", edges: ["reads"], groupByHost: false },
   access: { question: "Which host's keys log in as whom where, over SSH?", edges: ["logsIn"], groupByHost: false },
+  builds: { question: "Which host sends its Nix builds where, and which publishes into a cache?", edges: ["buildsOn", "publishesTo"], groupByHost: false },
 } satisfies Record<string, View>
 
 export interface ViewNode { id: string; label: string; kind: string; host?: string }

@@ -16,6 +16,8 @@ export interface ResolvedFleet {
   repositories: string[]
   /** SSH keys that log in somewhere, by name. */
   keys: Record<string, { publicKey: string; heldOn: string[]; purpose: string }>
+  /** Binary caches, by name. */
+  caches: Record<string, ResolvedCache>
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>
@@ -30,6 +32,8 @@ export interface ResolvedHost {
   domain?: string
   networks: Record<string, { address?: string; address6?: string; publicIngress: boolean }>
   ssh: ResolvedSsh
+  /** How its Nix gets and builds things; absent on a host that declares none. */
+  nix?: ResolvedNix
   cpu?: number
   memory?: number
   reserve: number
@@ -107,6 +111,59 @@ export interface SshPeer {
   logins: string[]
 }
 
+export interface ResolvedNix {
+  /** As nix.conf lists them; Nix trusts their keys and no other. */
+  substituters: { cache: string; url: string; key: string }[]
+  trustedUsers: string[]
+  maxJobs: number | "auto"
+  /** 0 is every core. */
+  cores: number
+  sandbox: boolean
+  /** Bytes; absent when Nix doesn't collect garbage for space. */
+  minFree?: number
+  maxFree?: number
+  gc?: { keep: string }
+  /** system-features; absent when the platform's defaults hold. */
+  features?: string[]
+  /** What its Nix builds itself: its system, and those its Nix builds besides without emulation. */
+  systems: string[]
+  builders: ResolvedBuilder[]
+  /** The cache it signs its builds for and publishes them into. */
+  publishes?: { cache: string; url: string; key: string }
+  /** The caches its instances serve, with the hosts that publish into them and the keys they sign with. */
+  serves?: { cache: string; url: string; publishers: { host: string; key: string }[] }[]
+}
+
+export interface ResolvedBuilder {
+  /** The fleet host, when it is one. */
+  host?: string
+  /** What the client dials. */
+  address: string
+  port: number
+  user: string
+  /** Its name in the fleet's keys. */
+  key: string
+  systems: string[]
+  maxJobs: number
+  speedFactor: number
+  /** supportedFeatures. */
+  features: string[]
+  /** What the builder runs instead of nix-daemon. */
+  program?: string
+  /** The builder's host key and a newline in base64, as nix.buildMachines pins it. */
+  publicHostKey?: string
+}
+
+export interface ResolvedCache {
+  url: string
+  key: string
+  purpose: string
+  /** The instance that serves it, when the fleet runs it. */
+  instance?: string
+  /** The hosts that publish into it, with the keys they sign with, which it trusts besides the substituters' keys. */
+  publishers: { host: string; key: string }[]
+}
+
 export interface ResolvedState {
   name: string
   kind: StateKind
@@ -170,6 +227,7 @@ export interface ResolvedRoute {
 export type EdgeKind =
   | "memberOf" | "hostedBy" | "provides" | "runsOn" | "serves" | "enters"
   | "uses" | "storesIn" | "backedUpTo" | "reads" | "buildsFrom" | "logsIn"
+  | "buildsOn" | "publishesTo"
 
 export interface Edge {
   kind: EdgeKind

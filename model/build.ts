@@ -1,7 +1,10 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
 import type { Budget, FleetInput, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
-import type { Edge, Finding, HostBackup, Instance, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedRoute, ResolvedState, Slice, SshPeer } from "./resolved.ts"
+import type {
+  Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
+  ResolvedRoute, ResolvedState, Slice, SshPeer,
+} from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
 export const bytes = (s: Size): number => Math.round(parseFloat(s) * UNIT[s.slice(-1)])
@@ -51,6 +54,10 @@ const healthPerHost = (s: Service): Record<string, ServiceHealth | undefined> | 
     : undefined
 const secretsOn = (s: Service, host: string): string[] =>
   (s.secrets ?? []).flatMap((e) => (typeof e === "string" ? [e] : e.hosts.includes(host) ? [e.name] : [])).map((n) => n.replaceAll("{host}", host))
+/** What a host's Nix builds without emulation: its system, and on x86_64-linux also i686-linux. */
+const nixSystems = (system: string): string[] => (system === "x86_64-linux" ? [system, "i686-linux"] : [system])
+/** A Nix signing key as trusted-public-keys has it. */
+const signingKey = /^[^\s:]+:[A-Za-z0-9+/]+={0,2}$/
 const byId = (a: [string, unknown], b: [string, unknown]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
 
 function closest(word: string, options: string[]): string | undefined {
@@ -401,6 +408,115 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       }
   }
 
+  // Nix: the caches hosts substitute from and publish into, and each host's builders as its Nix dials
+  // and pins them. A builder must be a fleet host that builds the systems and features it is sent, and
+  // the build logs in there as a trusted user with a key the client holds.
+  const caches: Record<string, ResolvedCache> = {}
+  const cacheNames = Object.keys(input.caches ?? {}).sort()
+  for (const [name, c] of Object.entries(input.caches ?? {}).sort(byId)) {
+    if (!signingKey.test(c.key)) find("nix", "error", `cache:${name}`, `key isn't "<name>:<base64>", as trusted-public-keys has it`, "key")
+    let instance: string | undefined
+    if (c.service !== undefined && ref("references", `cache:${name}`, "service", c.service, serviceNames)) {
+      if (instancesOf[c.service].length === 1) instance = instancesOf[c.service][0]
+      else find("nix", "error", `cache:${name}`, `${c.service} runs on ${instancesOf[c.service].length} hosts, so the cache has no one place to publish into`, "service")
+    }
+    caches[name] = { url: c.url, key: c.key, purpose: c.purpose, ...(instance && { instance }), publishers: [] }
+  }
+  for (const [name, h] of Object.entries(input.hosts).sort(byId)) {
+    if (!h.nix) continue
+    const n = h.nix
+    const subject = `host:${name}`
+    const own = hosts[name]
+    const once = (what: string, list: string[]) => {
+      for (const x of new Set(list.filter((x, i) => list.indexOf(x) !== i))) find("nix", "error", subject, `${what} names ${x} twice`, `${what}:${x}`)
+    }
+    once("substituters", n.substituters)
+    once("trustedUsers", n.trustedUsers)
+    once("features", n.features ?? [])
+    const substituters = n.substituters.filter((c) => ref("references", subject, "substituter", c, cacheNames))
+      .map((c) => ({ cache: c, url: caches[c].url, key: caches[c].key }))
+    if (n.maxJobs !== undefined && n.maxJobs !== "auto" && !(Number.isInteger(n.maxJobs) && n.maxJobs > 0))
+      find("nix", "error", subject, `maxJobs is a positive number of builds, or "auto"`, "maxJobs")
+    if (n.cores !== undefined && !(Number.isInteger(n.cores) && n.cores >= 0)) find("nix", "error", subject, "cores is a number of cores, or 0 for all", "cores")
+    if (n.maxFree !== undefined && n.minFree === undefined) find("nix", "error", subject, "maxFree does nothing without minFree, below which Nix starts collecting", "maxFree")
+    else if (n.maxFree !== undefined && bytes(n.maxFree) < bytes(n.minFree!)) find("nix", "error", subject, `maxFree ${n.maxFree} is below minFree ${n.minFree}`, "maxFree")
+    if (n.gc && !/^[1-9][0-9]*d$/.test(n.gc.keep)) find("nix", "error", subject, `gc.keep "${n.gc.keep}" is a number of days, such as "3d", as --delete-older-than takes it`, "gc")
+    const builders: ResolvedBuilder[] = []
+    for (const b of n.builders ?? []) {
+      const what = b.host ?? b.address
+      if (what === undefined) {
+        find("nix", "error", subject, "a builder names a fleet host, or an outside machine's address", "builder")
+        continue
+      }
+      const k = `builder:${what}`
+      if (!(Number.isInteger(b.maxJobs) && b.maxJobs > 0)) find("nix", "error", subject, `${what} takes a positive number of builds at once`, `${k}:maxJobs`)
+      if (!b.systems.length) find("nix", "error", subject, `${what} builds no systems for ${name}`, `${k}:systems`)
+      if (ref("references", subject, "key", b.key, keyNames) && !keys[b.key].heldOn.includes(name))
+        find("nix", "error", subject, `${name} logs in to ${what} with ${b.key}, which it doesn't hold`, `${k}:key`)
+      const features = b.features ?? []
+      const common = {
+        user: b.user, key: b.key, systems: b.systems, maxJobs: b.maxJobs, speedFactor: b.speedFactor ?? 1, features,
+        ...(b.program !== undefined && { program: b.program }),
+      }
+      if (b.host === undefined) {
+        find("nix", "error", subject, `${name} sends builds to ${b.address}, which isn't a fleet host, so nothing checks what it builds, who logs in there, or its host key`, k)
+        builders.push({ address: what, port: 22, ...common })
+        continue
+      }
+      if (!ref("references", subject, "builder", b.host!, hostNames)) continue
+      const there = input.hosts[b.host!]
+      const r = hosts[b.host!]
+      if (b.host === name) find("nix", "error", subject, `${name} sends builds to itself`, k)
+      const builds = nixSystems(there.system)
+      for (const s of b.systems)
+        if (!builds.includes(s)) find("nix", "error", subject, `${name} sends ${s} builds to ${b.host}, which builds ${builds.join(" and ")}`, `${k}:${s}`)
+      if (!there.nix?.features) find("nix", "error", subject, `${name} sends builds to ${b.host}, which declares no features, so nothing says what it builds`, `${k}:features`)
+      else for (const f of features)
+        if (!there.nix.features.includes(f)) find("nix", "error", subject, `${name} sends ${f} builds to ${b.host}, which doesn't have that feature`, `${k}:${f}`)
+      const login = r.ssh.logins.find((l) => l.name === b.user)
+      const from = addressesOn(name, b.host!)
+      if (!login || login.command !== undefined || !login.keys.some((g) => g.key === b.key && g.command === undefined && (!g.from || g.from.some((a) => from.includes(a)))))
+        find("nix", "error", subject, `${name}'s builds log in to ${b.host} as ${b.user} with ${b.key}, which doesn't log in there`, `${k}:user`)
+      if (there.nix && !there.nix.trustedUsers.includes(b.user))
+        find("nix", "error", subject, `${name}'s builds log in to ${b.host} as ${b.user}, which its Nix doesn't trust, so it refuses to build what they send`, `${k}:trusted`)
+      const peer = r.ssh.hosts.find((p) => p.host === b.host)
+      if (!peer) {
+        find("nix", "error", subject, `${name} has nothing to dial ${b.host} at`, `${k}:address`)
+        continue
+      }
+      const address = b.address ?? peer.address
+      if (!peer.addresses.includes(address)) find("nix", "error", subject, `${name} dials ${b.host} at ${address}, which isn't one of its addresses`, `${k}:address`)
+      builders.push({
+        host: b.host, address, port: r.ssh.port, ...common,
+        ...(r.ssh.hostKey && { publicHostKey: btoa(`${r.ssh.hostKey}\n`) }),
+      })
+      edge("buildsOn", `host:${name}`, `host:${b.host}`, false)
+    }
+    let publishes: ResolvedNix["publishes"]
+    if (n.publishes && ref("references", subject, "cache", n.publishes.cache, cacheNames)) {
+      const c = caches[n.publishes.cache]
+      if (!signingKey.test(n.publishes.key)) find("nix", "error", subject, `publishes.key isn't "<name>:<base64>", as trusted-public-keys has it`, "publishes:key")
+      if (!c.instance) find("nix", "error", subject, `${name} publishes into ${n.publishes.cache}, which the fleet doesn't serve, so nothing there takes its builds`, "publishes")
+      else edge("publishesTo", `host:${name}`, c.instance, false)
+      c.publishers.push({ host: name, key: n.publishes.key })
+      publishes = { cache: n.publishes.cache, url: c.url, key: n.publishes.key }
+    }
+    own.nix = {
+      substituters, trustedUsers: n.trustedUsers, maxJobs: n.maxJobs ?? "auto", cores: n.cores ?? 0,
+      sandbox: n.sandbox ?? h.platform === "nixos",
+      ...(n.minFree !== undefined && { minFree: bytes(n.minFree) }), ...(n.maxFree !== undefined && { maxFree: bytes(n.maxFree) }),
+      ...(n.gc && { gc: { keep: n.gc.keep } }), ...(n.features && { features: n.features }),
+      systems: nixSystems(h.system), builders, ...(publishes && { publishes }),
+    }
+  }
+
+  for (const [name, c] of Object.entries(caches)) {
+    const served = c.instance && hosts[instances[c.instance].host]
+    if (!served) continue
+    if (!served.nix) find("nix", "error", c.instance!, `${instances[c.instance!].host} serves the cache ${name} but declares no Nix, so nothing checks whom it takes builds from`, "nix")
+    else (served.nix.serves ??= []).push({ cache: name, url: c.url, publishers: c.publishers })
+  }
+
   checkRoutes(hosts, instances, find)
   checkHealth(hosts, find)
   checkCapacity(hosts, instances, find)
@@ -439,6 +555,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     networks: Object.fromEntries(Object.entries(input.networks).sort(byId).map(([n, v]) => [n, { kind: v.kind, realizer: realizers[`net:${n}`] }])),
     repositories: [...new Set(input.repositories ?? [])].sort(),
     keys: Object.fromEntries(Object.entries(keys).sort(byId).map(([n, k]) => [n, { publicKey: k.publicKey, heldOn: [...k.heldOn].sort(), purpose: k.purpose }])),
+    caches,
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,

@@ -269,6 +269,14 @@ function details() {
     facts.push(["sshd", `port ${ssh.port}, ${ssh.passwords ? "passwords and keys" : "keys only"}${ssh.homeKeys ? ", ~/.ssh/authorized_keys too" : ""}`])
     if (ssh.hostKey) facts.push(["host key", `…${ssh.hostKey.slice(-12)}, pinned by every host`])
     facts.push(["logins", ssh.logins.map((l) => l.name).join(", ") || "none"])
+    const { nix } = n.host
+    if (nix) {
+      facts.push(["substitutes from", nix.substituters.map((s) => s.cache).join(", ")])
+      facts.push(["Nix builds", `${nix.maxJobs === "auto" ? "one per core" : nix.maxJobs} at once, ${nix.cores || "all"} cores each, ${nix.sandbox ? "in the sandbox" : "outside the sandbox"}`])
+      if (nix.builders.length) facts.push(["sends builds to", nix.builders.map((b) => `${b.host ?? b.address} for ${b.systems.join(", ")}`).join("; ")])
+      if (nix.publishes) facts.push(["publishes into", `${nix.publishes.cache}, signed ${nix.publishes.key.split(":")[0]}`])
+      if (nix.minFree !== undefined) facts.push(["Nix collects garbage", `below ${gib(nix.minFree)} free, ${nix.maxFree !== undefined ? `until ${gib(nix.maxFree)} are free` : "all it can"}`])
+    }
   }
   if (n.login) {
     const l = n.login

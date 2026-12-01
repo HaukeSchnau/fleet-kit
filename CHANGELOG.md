@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 12, 2026-12-01
+
+- feat(nix): how each host's Nix gets and builds things comes from the fleet model
+
 ## Snapshot 11, 2026-12-01
 
 - fix(ssh): the sshd check refuses Include and access lists in Match blocks, which its probes can't see

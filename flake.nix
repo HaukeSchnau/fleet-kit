@@ -783,6 +783,282 @@
             touch $out
           '';
 
+        # The Nix realizer gives desk the model's caches, keys, trusted users, limits and features, and
+        # edge its builder and signing key, in place of what NixOS sets itself; the check refuses a host
+        # whose Nix differs, a Mac's too: a substituter or key the model doesn't declare, a build machine
+        # other than its builders, or signing and publishing the model doesn't say.
+        realizer-nix =
+          let
+            inherit (lib) mkOption types;
+            list = mkOption {
+              type = types.listOf types.str;
+              default = [ ];
+            };
+            # The NixOS and nix-darwin options the realizer and the check use.
+            stubs = {
+              options = {
+                nix.settings = mkOption {
+                  default = { };
+                  type = types.submodule {
+                    freeformType = types.attrsOf types.anything;
+                    options = {
+                      substituters = list;
+                      trusted-public-keys = list;
+                      trusted-users = list;
+                      system-features = list;
+                      secret-key-files = list;
+                      trusted-substituters = list;
+                      max-jobs = mkOption { default = "auto"; };
+                      cores = mkOption { default = 0; };
+                      sandbox = mkOption { default = true; };
+                    };
+                  };
+                };
+                nix.buildMachines = mkOption {
+                  type = types.listOf types.attrs;
+                  default = [ ];
+                };
+                nix.distributedBuilds = mkOption { default = false; };
+                nix.extraOptions = mkOption {
+                  type = types.lines;
+                  default = "";
+                };
+                nix.gc.automatic = mkOption { default = false; };
+                nix.gc.options = mkOption { default = ""; };
+                assertions = mkOption { type = types.listOf types.attrs; };
+                system.checks = mkOption { default = [ ]; };
+              };
+            };
+            # What NixOS adds to these lists itself.
+            nixos.nix.settings = {
+              substituters = lib.mkAfter [ "https://cache.nixos.org/" ];
+              trusted-public-keys = [ "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=" ];
+              trusted-users = [ "root" ];
+              system-features = [ "nixos-test" ];
+            };
+            eval =
+              host: platform: extra:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/${platform}/nix.nix
+                  stubs
+                  {
+                    _module.args.pkgs = pkgs;
+                    fleetModel = {
+                      resolved = example;
+                      inherit host;
+                    };
+                  }
+                  extra
+                ];
+              }).config;
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            model = host: example.hosts.${host}.nix;
+            urls = host: map (c: c.url) (model host).substituters;
+            realized =
+              host: extra:
+              eval host "nixos" {
+                imports = [
+                  nixos
+                  extra
+                ];
+                fleetModel.nix = {
+                  realize = true;
+                  keyFiles.alex = "/home/alex/.ssh/id_ed25519";
+                };
+              };
+            # edge's publisher, which a module of the cache's makes, copies into desk's cache.
+            publishing = url: {
+              fleetModel.nix = {
+                signingKeyFile = "/run/secrets/edge-signing-key";
+                observed.publishes = [
+                  {
+                    by = "the publisher";
+                    inherit url;
+                  }
+                ];
+              };
+            };
+            builds = (lib.head example.hosts.edge.nix.builders);
+            desk = realized "desk" { };
+            edge = realized "edge" (publishing "https://cache.desk.example.net");
+            # The laptop's own modules, as the model describes them.
+            laptop =
+              extra:
+              eval "laptop" "darwin" {
+                imports = [ extra ];
+                nix = {
+                  settings = {
+                    substituters = urls "laptop";
+                    trusted-public-keys = map (c: c.key) (model "laptop").substituters;
+                    trusted-users = [
+                      "alex"
+                      "root"
+                    ];
+                    sandbox = false;
+                  };
+                  distributedBuilds = true;
+                  buildMachines = [
+                    {
+                      protocol = "ssh-ng";
+                      hostName = "100.64.0.2";
+                      sshUser = "alex";
+                      system = "aarch64-linux";
+                      maxJobs = 2;
+                      speedFactor = 2;
+                    }
+                  ];
+                };
+              };
+            expect =
+              name: got: want:
+              lib.optional (got != want) "${name} is ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            refuses =
+              name: c: message:
+              lib.optional (
+                !(lib.any (m: lib.hasInfix message m) (failed c))
+              ) "${name} passed or reads ${toString (failed c)}";
+            problems =
+              expect "desk's failures" (failed desk) [ ]
+              ++ expect "desk's substituters" desk.nix.settings.substituters (urls "desk")
+              ++ expect "desk's trusted keys" desk.nix.settings.trusted-public-keys (
+                map (c: c.key) (model "desk").substituters
+              )
+              ++ expect "desk's trusted users" desk.nix.settings.trusted-users [
+                "root"
+                "alex"
+              ]
+              ++ expect "desk's features" desk.nix.settings.system-features (model "desk").features
+              ++
+                expect "desk's limits"
+                  {
+                    inherit (desk.nix.settings)
+                      max-jobs
+                      cores
+                      sandbox
+                      min-free
+                      max-free
+                      ;
+                  }
+                  {
+                    max-jobs = "auto";
+                    cores = 8;
+                    sandbox = true;
+                    min-free = 10737418240;
+                    max-free = 21474836480;
+                  }
+              ++ expect "desk's collection" desk.nix.gc {
+                automatic = true;
+                options = "--delete-older-than 3d";
+              }
+              ++
+                expect "desk's builders"
+                  [ desk.nix.distributedBuilds desk.nix.buildMachines ]
+                  [
+                    false
+                    [ ]
+                  ]
+              ++ expect "edge's failures" (failed edge) [ ]
+              ++ expect "edge's builders" edge.nix.buildMachines [
+                {
+                  protocol = "ssh-ng";
+                  hostName = "100.64.0.3";
+                  sshUser = "alex";
+                  sshKey = "/home/alex/.ssh/id_ed25519";
+                  systems = [ "x86_64-linux" ];
+                  maxJobs = 4;
+                  speedFactor = 1;
+                  supportedFeatures = [ "big-parallel" ];
+                  inherit (builds) publicHostKey;
+                }
+              ]
+              ++ expect "edge's signing key" edge.nix.settings.secret-key-files [
+                "/run/secrets/edge-signing-key"
+              ]
+              ++ refuses "edge without its key's file" (eval "edge" "nixos" {
+                imports = [
+                  nixos
+                  (publishing "https://cache.desk.example.net")
+                ];
+                fleetModel.nix.realize = true;
+              }) "set fleetModel.nix.keyFiles.alex"
+              ++ refuses "edge publishing nowhere" (realized "edge" {
+                fleetModel.nix.signingKeyFile = "/run/secrets/edge-signing-key";
+              }) "publishes into nothing"
+              ++ refuses "edge publishing elsewhere" (realized "edge" (
+                publishing "https://other.example.org"
+              )) "publishes into https://other.example.org"
+              ++ refuses "desk left to NixOS" (eval "desk" "nixos"
+                nixos
+              ) "substitutes from https://cache.nixos.org/"
+              ++ refuses "desk with another substituter" (realized "desk" {
+                nix.settings.extra-substituters = [ "https://rogue.example.org" ];
+              }) "substitutes from"
+              ++ refuses "desk with another key" (realized "desk" {
+                nix.settings.extra-trusted-public-keys = [ "rogue-1:AAAA" ];
+              }) "trusts the keys"
+              ++ refuses "desk signing its builds" (realized "desk" {
+                nix.settings.secret-key-files = [ "/run/rogue" ];
+              }) "signs its builds with /run/rogue"
+              ++ refuses "desk with raw nix.conf lines" (realized "desk" {
+                nix.extraOptions = "max-jobs = 12";
+              }) "has nix.conf lines the check can't follow"
+              ++ refuses "edge setting builders" (realized "edge" {
+                imports = [ (publishing "https://cache.desk.example.net") ];
+                nix.settings.builders = "";
+              }) "sets builders"
+              ++ refuses "edge with a second signing key" (realized "edge" {
+                imports = [ (publishing "https://cache.desk.example.net") ];
+                nix.settings.secret-key-files = [ "/run/rogue" ];
+              }) "signs its builds with"
+              ++ refuses "desk with another builder" (realized "desk" {
+                nix.buildMachines = [
+                  {
+                    hostName = "build.example.org";
+                    system = "x86_64-linux";
+                  }
+                ];
+              }) "sends builds to"
+              ++ expect "the laptop's failures" (failed (laptop { })) [ ]
+              ++ refuses "the laptop with another builder" (laptop {
+                nix.buildMachines = [
+                  {
+                    protocol = "ssh-ng";
+                    hostName = "100.64.0.3";
+                    sshUser = "alex";
+                    system = "x86_64-linux";
+                  }
+                ];
+              }) "sends builds to"
+              ++ refuses "the laptop trusting another user" (laptop {
+                nix.settings.trusted-users = [ "nobody" ];
+              }) "trusts the users";
+          in
+          pkgs.runCommand "realizer-nix" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The build check of the Nix realizer asks Nix what a nix.conf and machines file amount to, and
+        # fails on what differs from the model.
+        realizer-nix-conf =
+          pkgs.runCommand "realizer-nix-conf"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.nix
+              ];
+            }
+            ''
+              cp ${./realizers/nixos}/nix-conf-check*.py .
+              python3 nix-conf-check-test.py
+              touch $out
+            '';
+
         # The build check of the SSH realizer asks sshd what it does for each declared account, Match
         # blocks applied, and fails on what differs from the model.
         realizer-ssh-sshd =

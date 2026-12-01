@@ -36,9 +36,10 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, their D2, and a map of hosts, services, externals and repositories that work items can point at |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
-| `realizers/darwin/ssh.nix` | A nix-darwin module that compares a Mac's SSH with its entry, without changing it |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, its Nix, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
+| `realizers/darwin/` | nix-darwin modules that compare a Mac's SSH and Nix with its entry, without changing them |
 | `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/nixos/sshd-check.py` while they build |
+| `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -100,6 +101,33 @@ directories, the command it forces. On a Mac, `realizers/darwin/ssh.nix` reads w
 sshd settings grant while it evaluates, so a fleet whose Macs keep their own SSH configuration still
 sees the whole mesh. A host's own modules add what its clients dial and pin elsewhere, such as a
 user's `~/.ssh/config`, to `fleetModel.ssh.observed`.
+
+How each host's Nix gets and builds things is data as well. The fleet's `caches` name the binary
+caches with the key each signs with, and the service that serves a cache the fleet runs itself. A
+host's `nix` lists the caches it substitutes from, in order, and Nix trusts their keys and no other.
+It also gives the accounts its daemon trusts, how many builds it runs at once and with how many cores,
+whether they run in Nix's sandbox, the free space below which Nix collects garbage while it builds,
+what the scheduled collection keeps, and the features its builds may require. Its `builders` are the
+machines it sends builds to: a fleet host, for some systems and features, as an account with a key.
+Its `publishes` names the cache it signs its builds for and copies them into. The build's `nix` check
+finds a builder that doesn't build the systems or features it is sent, an account that doesn't log in
+there or that its Nix doesn't trust, a key the client doesn't hold, a cache that nothing serves being
+published into, and, as an error, a builder that isn't a fleet host. Nix asks the substituters by the
+priority each cache announces, their order breaking ties, and sends a build to the builder with the
+least load for its speed.
+
+Where `fleetModel.nix.realize` is on, the NixOS realizer sets all of that in place of NixOS's own
+defaults; where builds log in with a key, `fleetModel.nix.keyFiles` says where the host keeps it, and
+`fleetModel.nix.signingKeyFile` where its signing key is. When the scheduled collection runs stays the
+host's. On every host that declares `nix`, realized or not and on a Mac too, the check refuses a Nix
+that differs while the host evaluates: a substituter or trusted key the model doesn't declare, other
+trusted users or limits, a build machine other than the model's builders, and a host that signs its
+builds, runs a hook after each, or publishes into a cache other than the model says. It refuses raw
+`nix.conf` lines (`nix.extraOptions`) and a `builders` setting, which it can't follow. On NixOS the
+system's build also runs `realizers/nixos/nix-conf-check.py`, which asks Nix (`nix config show`) what
+the generated `nix.conf` and machines file amount to and fails on what differs. What a host's modules
+publish outside Nix's options, such as a command that copies builds into a cache, they add to
+`fleetModel.nix.observed.publishes`.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

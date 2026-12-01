@@ -1,4 +1,24 @@
 {
+  "caches": {
+    "builds": {
+      "instance": "cache@desk",
+      "key": "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+      "publishers": [
+        {
+          "host": "edge",
+          "key": "edge-1:bWFkZS11cCBrZXkgdGhhdCBlZGdlIHNpZ25zIHdpdGg="
+        }
+      ],
+      "purpose": "what CI builds, which edge publishes",
+      "url": "https://cache.desk.example.net"
+    },
+    "upstream": {
+      "key": "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+      "publishers": [],
+      "purpose": "the package set's builds",
+      "url": "https://cache.example.org"
+    }
+  },
   "coverage": {
     "manual": 4,
     "nix": 37,
@@ -104,6 +124,18 @@
       "via": [
         "tailnet"
       ]
+    },
+    {
+      "derived": false,
+      "from": "host:edge",
+      "kind": "buildsOn",
+      "to": "host:desk"
+    },
+    {
+      "derived": false,
+      "from": "host:laptop",
+      "kind": "buildsOn",
+      "to": "host:core"
     },
     {
       "derived": true,
@@ -266,6 +298,12 @@
       "from": "ext:vpn",
       "kind": "provides",
       "to": "net:tailnet"
+    },
+    {
+      "derived": false,
+      "from": "host:edge",
+      "kind": "publishesTo",
+      "to": "cache@desk"
     },
     {
       "derived": false,
@@ -639,6 +677,41 @@
           "publicIngress": false
         }
       },
+      "nix": {
+        "builders": [],
+        "cores": 0,
+        "features": [
+          "nixos-test",
+          "benchmark",
+          "big-parallel",
+          "kvm",
+          "gccarch-armv8-a"
+        ],
+        "gc": {
+          "keep": "3d"
+        },
+        "maxJobs": "auto",
+        "sandbox": true,
+        "substituters": [
+          {
+            "cache": "upstream",
+            "key": "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+            "url": "https://cache.example.org"
+          },
+          {
+            "cache": "builds",
+            "key": "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+            "url": "https://cache.desk.example.net"
+          }
+        ],
+        "systems": [
+          "aarch64-linux"
+        ],
+        "trustedUsers": [
+          "root",
+          "alex"
+        ]
+      },
       "platform": "nixos",
       "power": "always-on",
       "reserve": 1073741824,
@@ -814,6 +887,55 @@
           "address": "100.64.0.3",
           "publicIngress": false
         }
+      },
+      "nix": {
+        "builders": [],
+        "cores": 8,
+        "features": [
+          "nixos-test",
+          "benchmark",
+          "big-parallel",
+          "kvm"
+        ],
+        "gc": {
+          "keep": "3d"
+        },
+        "maxFree": 21474836480,
+        "maxJobs": "auto",
+        "minFree": 10737418240,
+        "sandbox": true,
+        "serves": [
+          {
+            "cache": "builds",
+            "publishers": [
+              {
+                "host": "edge",
+                "key": "edge-1:bWFkZS11cCBrZXkgdGhhdCBlZGdlIHNpZ25zIHdpdGg="
+              }
+            ],
+            "url": "https://cache.desk.example.net"
+          }
+        ],
+        "substituters": [
+          {
+            "cache": "upstream",
+            "key": "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+            "url": "https://cache.example.org"
+          },
+          {
+            "cache": "builds",
+            "key": "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+            "url": "https://cache.desk.example.net"
+          }
+        ],
+        "systems": [
+          "x86_64-linux",
+          "i686-linux"
+        ],
+        "trustedUsers": [
+          "root",
+          "alex"
+        ]
       },
       "platform": "nixos",
       "power": "sleeps",
@@ -1003,6 +1125,63 @@
           "publicIngress": false
         }
       },
+      "nix": {
+        "builders": [
+          {
+            "address": "100.64.0.3",
+            "features": [
+              "big-parallel"
+            ],
+            "host": "desk",
+            "key": "alex",
+            "maxJobs": 4,
+            "port": 22,
+            "publicHostKey": "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSVBDYjNQYit2Qy81MGd1TklnU20rRnBueHFGRjl1TU96RktvRDJEL0szT3YK",
+            "speedFactor": 1,
+            "systems": [
+              "x86_64-linux"
+            ],
+            "user": "alex"
+          }
+        ],
+        "cores": 0,
+        "features": [
+          "nixos-test",
+          "benchmark",
+          "big-parallel",
+          "kvm",
+          "gccarch-armv8-a"
+        ],
+        "gc": {
+          "keep": "7d"
+        },
+        "maxJobs": 2,
+        "publishes": {
+          "cache": "builds",
+          "key": "edge-1:bWFkZS11cCBrZXkgdGhhdCBlZGdlIHNpZ25zIHdpdGg=",
+          "url": "https://cache.desk.example.net"
+        },
+        "sandbox": true,
+        "substituters": [
+          {
+            "cache": "upstream",
+            "key": "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+            "url": "https://cache.example.org"
+          },
+          {
+            "cache": "builds",
+            "key": "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+            "url": "https://cache.desk.example.net"
+          }
+        ],
+        "systems": [
+          "aarch64-linux"
+        ],
+        "trustedUsers": [
+          "root",
+          "alex"
+        ]
+      },
       "platform": "nixos",
       "power": "always-on",
       "reserve": 1073741824,
@@ -1165,6 +1344,46 @@
           "address": "100.64.0.4",
           "publicIngress": false
         }
+      },
+      "nix": {
+        "builders": [
+          {
+            "address": "100.64.0.2",
+            "features": [],
+            "host": "core",
+            "key": "alex",
+            "maxJobs": 2,
+            "port": 22,
+            "publicHostKey": "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSU1ObEFUcGY0akcxMDBkSlNLMk1HNVZFSHVTcElBVTlHcEpPbUlLdGcxUlgK",
+            "speedFactor": 2,
+            "systems": [
+              "aarch64-linux"
+            ],
+            "user": "alex"
+          }
+        ],
+        "cores": 0,
+        "maxJobs": "auto",
+        "sandbox": false,
+        "substituters": [
+          {
+            "cache": "upstream",
+            "key": "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+            "url": "https://cache.example.org"
+          },
+          {
+            "cache": "builds",
+            "key": "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+            "url": "https://cache.desk.example.net"
+          }
+        ],
+        "systems": [
+          "aarch64-darwin"
+        ],
+        "trustedUsers": [
+          "root",
+          "alex"
+        ]
       },
       "platform": "darwin",
       "power": "roaming",

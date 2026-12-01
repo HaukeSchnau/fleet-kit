@@ -1,7 +1,7 @@
-// node model/build-test.ts: the route, health and SSH checks' findings, probes and logins on small fleets.
+// node model/build-test.ts: the route, health, SSH and Nix checks' findings, probes, logins and builders on small fleets.
 // Exits 1 on a failure.
 import { build } from "./build.ts"
-import type { FleetInput, Host, Service } from "./types.ts"
+import type { Builder, FleetInput, Host, HostNix, Service } from "./types.ts"
 
 const linux: Host = { platform: "nixos", system: "x86_64-linux", power: "always-on", domain: "a.example.net", resources: {}, networks: {} }
 const mac: Host = { platform: "darwin", system: "aarch64-darwin", power: "roaming", resources: {}, networks: {} }
@@ -67,7 +67,67 @@ const sshCases: [string, FleetInput, string[]][] = [
   ["a forced command for every session", sshFleet({}, { logins: { ops: { purpose: "x", keys: ["ka"], command: "y" } } }), ["ssh:host:a:ops:dials:b"]],
 ]
 
+// a sends x86_64-linux builds to b, as ops with a's key, and publishes into b's cache.
+const sign = (n: number) => `${n}.example.net-1:${String(n).repeat(43)}=`
+const nixFleet = (a: Partial<HostNix> = {}, b: Partial<HostNix> = {}): FleetInput => {
+  const base = sshFleet({}, {}, { cache: { host: "b" } })
+  return {
+    ...base,
+    caches: { up: { url: "https://up.example.net", key: sign(1), purpose: "x" }, own: { url: "https://own.example.net", key: sign(2), purpose: "y", service: "cache" } },
+    hosts: {
+      a: { ...base.hosts.a, nix: { substituters: ["up", "own"], trustedUsers: ["root"], builders: [{ host: "b", systems: ["x86_64-linux"], maxJobs: 1, features: ["kvm"], user: "ops", key: "ka" }], publishes: { cache: "own", key: sign(3) }, ...a } },
+      b: { ...base.hosts.b, nix: { substituters: ["up"], trustedUsers: ["root", "ops"], features: ["kvm"], ...b } },
+    },
+  }
+}
+const builder = (b: Partial<Builder>): Partial<HostNix> => ({ builders: [{ host: "b", systems: ["x86_64-linux"], maxJobs: 1, features: ["kvm"], user: "ops", key: "ka", ...b }] })
+const nixCases: [string, FleetInput, string[]][] = [
+  ["a builds on b and publishes into b's cache", nixFleet(), []],
+  ["i686 on an x86_64 host", nixFleet(builder({ systems: ["x86_64-linux", "i686-linux"] })), []],
+  ["a cache nothing names", nixFleet({ substituters: ["up", "nope"] }), ["references:host:a:substituter:nope"]],
+  ["a cache twice", nixFleet({ substituters: ["up", "up"] }), ["nix:host:a:substituters:up"]],
+  ["an outside machine", nixFleet({ builders: [{ address: "build.example.org", systems: ["x86_64-linux"], maxJobs: 1, user: "root", key: "ka" }] }), ["nix:host:a:builder:build.example.org"]],
+  ["a system the builder doesn't build", nixFleet(builder({ systems: ["aarch64-linux"] })), ["nix:host:a:builder:b:aarch64-linux"]],
+  ["a feature the builder doesn't have", nixFleet(builder({ features: ["big-parallel"] })), ["nix:host:a:builder:b:big-parallel"]],
+  ["a builder that declares no features", nixFleet({}, { features: undefined }), ["nix:host:a:builder:b:features"]],
+  ["an account the builder doesn't trust", nixFleet({}, { trustedUsers: ["root"] }), ["nix:host:a:builder:b:trusted"]],
+  ["an account that doesn't log in there", nixFleet(builder({ user: "nobody" })), ["nix:host:a:builder:b:trusted", "nix:host:a:builder:b:user"]],
+  ["a key the host doesn't hold", nixFleet(builder({ key: "kb" })), ["nix:host:a:builder:b:key", "nix:host:a:builder:b:user"]],
+  ["an address that isn't the builder's", nixFleet(builder({ address: "10.9.9.9" })), ["nix:host:a:builder:b:address"]],
+  ["the builder's LAN address", nixFleet(builder({ address: "10.0.0.2" })), []],
+  ["publishing into a cache the fleet doesn't serve", nixFleet({ publishes: { cache: "up", key: sign(3) } }), ["nix:host:a:publishes"]],
+  ["maxFree without minFree", nixFleet({ maxFree: "2G" }), ["nix:host:a:maxFree"]],
+  ["maxFree below minFree", nixFleet({ minFree: "4G", maxFree: "2G" }), ["nix:host:a:maxFree"]],
+  ["a collection that keeps hours", nixFleet({ gc: { keep: "3h" } }), ["nix:host:a:gc"]],
+]
+
 let failed = 0
+for (const [name, input, expected] of nixCases) {
+  const ids = build(input).findings.filter((f) => f.check === "nix" || f.check === "references").map((f) => f.id)
+  if (JSON.stringify(ids) !== JSON.stringify(expected)) {
+    console.error(`${name}: found ${JSON.stringify(ids)}, expected ${JSON.stringify(expected)}`)
+    failed++
+  }
+}
+const nixed = build(nixFleet(builder({ address: "10.0.0.2" })))
+const nixWant = [
+  { host: "b", address: "10.0.0.2", port: 22, user: "ops", key: "ka", systems: ["x86_64-linux"], maxJobs: 1, speedFactor: 1, features: ["kvm"], publicHostKey: btoa(`${key(4)}\n`) },
+  { cache: "own", url: "https://own.example.net", key: sign(3) },
+  [{ cache: "own", url: "https://own.example.net", publishers: [{ host: "a", key: sign(3) }] }],
+  ["buildsOn host:a host:b", "publishesTo host:a cache@b"],
+  { maxJobs: "auto", cores: 0, sandbox: true, systems: ["x86_64-linux", "i686-linux"] },
+]
+const { maxJobs, cores, sandbox, systems } = nixed.hosts.a.nix!
+const nixGot = [
+  nixed.hosts.a.nix!.builders[0], nixed.hosts.a.nix!.publishes, nixed.hosts.b.nix!.serves,
+  nixed.edges.filter((e) => e.kind === "buildsOn" || e.kind === "publishesTo").map((e) => `${e.kind} ${e.from} ${e.to}`),
+  { maxJobs, cores, sandbox, systems },
+]
+if (JSON.stringify(nixGot) !== JSON.stringify(nixWant)) {
+  console.error(`a's Nix resolves to ${JSON.stringify(nixGot)}, expected ${JSON.stringify(nixWant)}`)
+  failed++
+}
+
 for (const [name, input, expected] of sshCases) {
   const resolved = build(input)
   const ids = resolved.findings.filter((f) => f.check === "ssh" || f.check === "references").map((f) => f.id)
@@ -119,4 +179,4 @@ if (mine.length) {
 }
 
 if (failed) process.exit(1)
-console.log(`${cases.length + 2} health, ${routeCases.length + 1} route and ${sshCases.length + 1} SSH cases pass`)
+console.log(`${cases.length + 2} health, ${routeCases.length + 1} route, ${sshCases.length + 1} SSH and ${nixCases.length + 1} Nix cases pass`)

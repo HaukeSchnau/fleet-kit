@@ -110,6 +110,72 @@ export interface HostSsh {
   homeKeys?: boolean
 }
 
+/** A binary cache that hosts substitute from. */
+export interface Cache {
+  url: string
+  /** The key it signs what it serves with, as trusted-public-keys has it: "<name>:<base64>". */
+  key: string
+  /** What it holds, and who fills it. */
+  purpose: string
+  /** The fleet's service that serves it, when the fleet runs it. Only such a cache takes what hosts publish. */
+  service?: string
+}
+
+/** A machine a host sends builds to over SSH. */
+export interface Builder<H extends string = string> {
+  /** A fleet host. */
+  host?: H
+  /**
+   * What the client dials. For a fleet host, one of the addresses it answers on, when it isn't the one
+   * its clients dial; without `host`, an outside machine, which the build refuses.
+   */
+  address?: string
+  /** What it builds for this host, such as "x86_64-linux". */
+  systems: string[]
+  /** Builds it takes from this host at once. */
+  maxJobs: number
+  /** Nix prefers faster builders; defaults to 1. */
+  speedFactor?: number
+  /** The features of the builder's (`HostNix.features`) this host may send builds for. */
+  features?: string[]
+  /** The account the build logs in as, which must log in there with `key` and be a trusted user. */
+  user: string
+  /** The key it logs in with, by its name in the fleet's keys, which this host must hold. */
+  key: string
+  /** What the builder runs instead of nix-daemon, such as a wrapper that admits each build: a path there. */
+  program?: string
+}
+
+/** How a host's Nix gets and builds things. */
+export interface HostNix<H extends string = string> {
+  /**
+   * The caches it substitutes from, by name, as nix.conf lists them: Nix asks them by the priority each
+   * cache announces, this order breaking ties. Nix trusts their keys and no other.
+   */
+  substituters: string[]
+  /** Accounts the daemon trusts: they may change any setting and add unsigned paths. */
+  trustedUsers: string[]
+  /** Derivations it builds at once; "auto", the default, is one per core. */
+  maxJobs?: number | "auto"
+  /** Cores each build may use; 0, the default, is every core. */
+  cores?: number
+  /** Builds run in Nix's sandbox. Defaults to true on NixOS and false on darwin. */
+  sandbox?: boolean
+  /** Below this much free space Nix collects garbage while it builds, until `maxFree` is free. Without it, it doesn't. */
+  minFree?: Size
+  maxFree?: Size
+  /** The store's scheduled collection, which deletes the profiles' generations older than `keep` ("3d"). Without it, none runs. */
+  gc?: { keep: string }
+  /** The features its builds may require (system-features), which its clients may send builds for.
+   *  Without it, the platform's defaults hold, and nothing may send it builds. */
+  features?: string[]
+  /** Machines it sends builds to, as its machines file lists them. Nix picks among those that build a
+   *  derivation by their load and speedFactor. */
+  builders?: Builder<H>[]
+  /** The cache it publishes its builds into, by name, and the key it signs them with ("<name>:<base64>"). */
+  publishes?: { cache: string; key: string }
+}
+
 export interface Host<N extends string = string> {
   platform: Platform
   system: System
@@ -128,6 +194,7 @@ export interface Host<N extends string = string> {
   ssh?: HostSsh
   /** Accounts that log in over SSH, besides the ones its services declare. */
   logins?: Record<string, Login>
+  nix?: HostNix
   budgets?: Partial<Record<HostClass, Budget>>
   /**
    * One ceiling that the listed classes share, as a parent slice around theirs. Each class keeps
@@ -282,6 +349,8 @@ export interface FleetInput<H extends string = string> {
   backup?: { target: string }
   /** SSH keys that log in somewhere, by name. */
   keys?: Record<string, Key<H>>
+  /** Binary caches hosts substitute from or publish into, by name. */
+  caches?: Record<string, Cache>
   /** People and accounts whose names must never reach the public tree; the leak guard reads them. */
   identities?: string[]
 }

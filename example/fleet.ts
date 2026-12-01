@@ -18,6 +18,19 @@ export default {
   sources: { forge: "forge", fallbacks: ["ext:mirror"] },
   repositories: ["fleet", "website"],
   backup: { target: "object-store" },
+  caches: {
+    upstream: {
+      url: "https://cache.example.org",
+      key: "cache.example.org-1:bWFkZS11cCBrZXkgb2YgdGhlIHVwc3RyZWFtIG9uZSE=",
+      purpose: "the package set's builds",
+    },
+    builds: {
+      url: "https://cache.desk.example.net",
+      key: "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
+      purpose: "what CI builds, which edge publishes",
+      service: "cache",
+    },
+  },
   keys: {
     alex: {
       publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex",

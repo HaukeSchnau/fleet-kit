@@ -13,6 +13,7 @@ export interface ResolvedFleet {
   instances: Record<string, Instance>
   externals: Record<string, { provides: string; realizer: Realizer }>
   networks: Record<string, { kind: string; realizer: Realizer }>
+  repositories: string[]
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>

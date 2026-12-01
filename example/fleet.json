@@ -1066,6 +1066,10 @@
       "realizer": "stack"
     }
   },
+  "repositories": [
+    "fleet",
+    "website"
+  ],
   "version": 1,
   "zone": "example.net"
 }

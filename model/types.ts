@@ -216,6 +216,8 @@ export interface FleetInput<H extends string = string> {
   hosts: Record<H, Host>
   services: Record<string, Service<H>>
   sources?: Sources
+  /** Names of the source repositories the fleet's people and agents work in. */
+  repositories?: string[]
   /** Where backups go. */
   backup?: { target: string }
   /** People and accounts whose names must never reach the public tree; the leak guard reads them. */

@@ -337,6 +337,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     instances,
     externals: Object.fromEntries(Object.entries(input.externals).sort(byId).map(([n, e]) => [n, { provides: e.provides, realizer: e.realizer }])),
     networks: Object.fromEntries(Object.entries(input.networks).sort(byId).map(([n, v]) => [n, { kind: v.kind, realizer: realizers[`net:${n}`] }])),
+    repositories: [...new Set(input.repositories ?? [])].sort(),
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,

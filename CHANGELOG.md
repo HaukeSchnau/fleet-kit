@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 9, 2026-12-01
+
+- feat(model): repositories, and a map of the fleet that work items point at
+
 ## Snapshot 8, 2026-12-01
 
 - feat(routes): plain Caddy sites come from the fleet model's routes

@@ -16,5 +16,6 @@ export default {
     mirror: { provides: "public mirrors of the forge", realizer: "runtime" },
   },
   sources: { forge: "forge", fallbacks: ["ext:mirror"] },
+  repositories: ["fleet", "website"],
   backup: { target: "object-store" },
 } satisfies Omit<FleetInput<HostName>, "hosts" | "services">

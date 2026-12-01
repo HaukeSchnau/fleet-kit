@@ -17,6 +17,7 @@ nix develop                                          # node, tsc, d2
 node example/build.ts                                # write example/fleet.json, print findings
 node example/build.ts --check                        # fail when fleet.json is stale or has an error
 node generators/diagrams.ts example/fleet.json out   # every view as D2
+node generators/follow-up-map.ts example/fleet.json map.json   # the map work items point at
 nix build .#diagrams                                 # the example's views as D2 and SVG
 nix build .#explorer                                 # the explorer with the example, ready to serve
 nix flake check                                      # types, the example, diagrams, explorer, realizers
@@ -32,7 +33,7 @@ needs only `typescript`.
 | `model/types.ts` | What a fleet's author writes |
 | `model/resolved.ts` | `fleet.json`, what the build writes |
 | `model/build.ts` | The build and its checks |
-| `generators/` | Views of the resolved fleet, and their D2 |
+| `generators/` | Views of the resolved fleet, their D2, and a map of hosts, services, externals and repositories that work items can point at |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
 | `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |

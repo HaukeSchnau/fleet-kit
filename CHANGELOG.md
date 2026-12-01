@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 11, 2026-12-01
+
+- fix(ssh): the sshd check refuses Include and access lists in Match blocks, which its probes can't see
+
 ## Snapshot 10, 2026-12-01
 
 - feat(ssh): who logs in where over SSH comes from the fleet model

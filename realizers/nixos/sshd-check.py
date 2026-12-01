@@ -1,7 +1,8 @@
 """Asks sshd what it does for each account the fleet model declares, and fails when it differs.
 
-`sshd -T -C` prints the settings one connection gets, its Match blocks applied, so nothing here reads
-sshd_config. A throwaway host key (-h) lets it run without the host's keys.
+`sshd -T -C` prints the settings one connection gets, its Match blocks applied, so the probes don't
+parse sshd_config. Only `unprobed` reads its text, for lines no probe can see. A throwaway host key
+(-h) lets sshd run without the host's keys.
 
 Usage: sshd-check.py <sshd> <sshd_config> <host key> <expected.json>
 expected.json: {host, port, passwords, homeKeys, root, local, others, logins: [{name, command, addrs}]}:
@@ -30,6 +31,37 @@ def ask(sshd, config, key, user, addr, laddr, lport):
         keyword, _, value = line.partition(" ")
         settings.setdefault(keyword.lower(), []).append(value)
     return settings
+
+
+def unprobed(host, path):
+    """Lines that decide who logs in for connections the probes can't name.
+
+    The probes ask sshd only about the model's own addresses and accounts. A Match block can name a
+    client or a group the build can't see, and sshd skips an Include whose files are missing here.
+    sshd also reads a quoted keyword, and a NUL byte joins two lines for it, so the scan refuses a
+    keyword that isn't a letter and then letters or digits, and any NUL, rather than parse them as sshd
+    does."""
+    # sshd reads lines up to LF only; newline="" keeps a bare CR inside its line here too.
+    with open(path, newline="") as f:
+        text = f.read()
+    if "\0" in text:
+        return [f"{host}'s sshd_config has a NUL byte, which the check can't read past"]
+    found = []
+    in_match = False
+    for number, line in enumerate(text.split("\n"), 1):
+        words = line.replace("=", " ", 1).split()
+        if not words or words[0].startswith("#"):
+            continue
+        keyword = words[0].lower()
+        if not (keyword.isascii() and keyword.isalnum() and keyword[0].isalpha()):
+            found.append(f"{host}'s sshd_config line {number} starts with {words[0]}, which the check can't read")
+        elif keyword == "include":
+            found.append(f"{host}'s sshd_config line {number} includes {' '.join(words[1:])}, which the check can't read")
+        elif keyword == "match":
+            in_match = True
+        elif in_match and keyword in ("allowusers", "allowgroups", "denyusers", "denygroups"):
+            found.append(f"{host}'s sshd_config line {number} sets {words[0]} in a Match block, which the check can't probe")
+    return found
 
 
 def program(command):
@@ -126,7 +158,8 @@ def main():
     sshd, config, key, expected_path = sys.argv[1:5]
     with open(expected_path) as f:
         expected = json.load(f)
-    found = problems(expected, lambda *connection: ask(sshd, config, key, *connection))
+    found = unprobed(expected["host"], config)
+    found += problems(expected, lambda *connection: ask(sshd, config, key, *connection))
     for problem in found:
         print(f"fleet.json: {problem}", file=sys.stderr)
     sys.exit(1 if found else 0)

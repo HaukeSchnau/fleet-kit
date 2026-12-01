@@ -65,11 +65,33 @@ CASES = [
     ("an undeclared account let in from a later address", BASE + "Match User extra Address fd00::1\n  AllowUsers extra\n", EXPECTED, 1),
 ]
 
+# Lines the probes can't see, read from the configuration's text.
+TEXT_CASES = [
+    ("a forced command in a Match block", BASE + "Match User push\n  ForceCommand /bin/receive\n", 0),
+    ("an account let in from an address fleet.json doesn't list", BASE + "Match Address 192.168.1.50\n  AllowUsers extra\n", 1),
+    ("a group let in for every connection", BASE + "Match All\n  allowgroups=wheel\n", 1),
+    ("an include", BASE + "Include /etc/ssh/sshd_config.d/*.conf\n", 1),
+    ("a commented include", BASE + "# Include /etc/ssh/sshd_config.d/*.conf\n", 0),
+    ("a quoted keyword in a Match block", BASE + 'Match All\n  "AllowUsers" extra\n', 1),
+    ("empty quotes after a keyword", BASE + 'Include"" /etc/ssh/sshd_config.d/*.conf\n', 1),
+    ("a NUL byte joining two lines", BASE + "LogLevel INFO\0\nMatch All\n", 1),
+    ("a carriage return inside a comment", BASE + "# moved\rInclude /etc/ssh/extra.conf\n", 0),
+    ("a keyword with digits", BASE + "X11Forwarding no\n", 0),
+]
+
 
 def main():
     sshd = shutil.which("sshd")
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
+        for name, text, count in TEXT_CASES:
+            config = os.path.join(tmp, "sshd_config")
+            with open(config, "w", newline="") as f:
+                f.write(text)
+            found = check.unprobed("desk", config)
+            if len(found) != count:
+                print(f"{name}: {len(found)} problems, expected {count}: {json.dumps(found)}", file=sys.stderr)
+                failed += 1
         key = os.path.join(tmp, "key")
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
         for name, text, expected, count in CASES:
@@ -82,7 +104,7 @@ def main():
                 failed += 1
     if failed:
         sys.exit(1)
-    print(f"{len(CASES)} sshd cases pass")
+    print(f"{len(CASES) + len(TEXT_CASES)} sshd cases pass")
 
 
 if __name__ == "__main__":

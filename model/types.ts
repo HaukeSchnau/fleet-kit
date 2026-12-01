@@ -61,7 +61,10 @@ export interface Host<N extends string = string> {
   /** Which repository builds and deploys the host while hosts move over. Defaults to infra. */
   deployedBy?: "infra" | "fleet"
   power: Power
-  /** Domain below which this host's routes get their names, e.g. "host-a.example.org". */
+  /**
+   * Domain below which this host's routes get their names, e.g. "host-a.example.org". On NixOS its
+   * Caddy also serves the wildcard `*.<domain>`, whose certificate covers the runtime routes below it.
+   */
   domain?: string
   resources: { cpu?: number; memory?: Size; disk?: Size; reserve?: Size }
   networks: Partial<Record<N, HostNetwork>>
@@ -96,21 +99,40 @@ export interface External {
   manual?: Manual[]
 }
 
-export interface Route {
+/**
+ * An HTTPS name the host's Caddy serves. A plain route, a port and a visibility, gets its site from
+ * the realizer: every request goes to the port on loopback, from the Tailnet only unless it is
+ * public. Every other route's site comes from a module of its own: files (`static`), a site that
+ * needs more than a proxy (`custom`), and names a controller makes at runtime.
+ */
+export interface Route<H extends string = string> {
   /** Local port Caddy proxies to. Omit for static files and for runtime routes. */
   port?: number
   /** Caddy serves files itself. */
   static?: boolean
   visibility: Visibility
-  /** Full name, when it isn't `<key>.<host domain>`. */
+  /** Full name, when it isn't `<key>.<host domain>`. A wildcard, `*.<domain>`, holds the certificate
+   *  for the runtime routes below it and answers the names none of them serves. */
   fqdn?: string
   /** A controller creates it without a switch (agent-service, placements). */
   runtime?: boolean
+  /** Why the site needs more than the realizer's plain proxy, such as sign-in in front or a
+   *  redirect. A module of the service writes it instead. */
+  custom?: string
+  /** The hosts that serve it, when only some of the service's do. */
+  hosts?: H[]
 }
 
 /** A port a service listens on directly, without Caddy in front (SSH, a TCP API, a builder). */
 export type Endpoint =
-  | { protocol: "tcp" | "udp"; port: number; visibility: Visibility }
+  | {
+      protocol: "tcp" | "udp"
+      port: number
+      visibility: Visibility
+      /** Caddy holds the port instead, over plain HTTP, and passes on only what this says. Its
+       *  site is `http://:<port>`, or `http://127.0.0.1:<port>` for a local one. */
+      caddy?: string
+    }
   /** Reached through the host's own sshd, so it shares the host's SSH port. */
   | { protocol: "ssh"; visibility: Visibility }
 
@@ -162,7 +184,7 @@ export interface Service<H extends string = string> {
   host: H | H[]
   description?: string
   /** HTTPS names this host's Caddy serves for the service. */
-  routes?: Record<string, Route>
+  routes?: Record<string, Route<H>>
   endpoints?: Record<string, Endpoint>
   state?: Record<string, State>
   /** sops keys the service reads. `{host}` in a name becomes the instance's host; an object limits

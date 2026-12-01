@@ -35,7 +35,7 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, and their D2 |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, and the check of its deploy probes |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -58,6 +58,19 @@ must answer 2xx when the host asks it through its own Caddy. The build gathers t
 `fleet.json` (`hosts.<host>.health`) for the deploy to read. Its `health` check finds a route that
 doesn't exist or that only appears at runtime, units on a darwin host, and a unit probed twice, and
 the NixOS realizer refuses a host whose probes name a unit it doesn't have.
+
+A service's `routes` are the HTTPS names a host's Caddy serves for it. A plain route, a `port` and a
+`visibility`, needs nothing else: the NixOS realizer writes its site, which passes each request to
+the port on loopback, from the Tailnet only unless the route is public. A route that needs more than
+that, such as sign-in in front or a redirect, says why in `custom`, and a module of the service
+writes its site; so does a `static` one, whose files Caddy serves itself. A `runtime` route is made
+by a controller without a switch. A wildcard, `*.<domain>`, holds the certificate for the runtime
+routes below it, and each host's Caddy serves the one of its own `domain`. An endpoint whose port
+Caddy holds in the service's place says what Caddy passes on in `caddy`. The realizer refuses a host
+whose Caddy serves a site nothing declares, or misses one that is declared. It writes the sites into
+`fleet.services.caddy.virtualHosts`, the host contract of the Projects SDK, and reads them back from
+there and from `fleet.services.caddy.rawSites`. So `realizers/nixos` leaves it out, and a host with
+that contract imports `realizers/nixos/routes.nix` itself.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

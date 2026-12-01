@@ -139,7 +139,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       if (input.backup && st.backup !== "none") edge("backedUpTo", sid, `ext:${input.backup.target}`, true)
     }
     hosts[name] = {
-      platform: h.platform, system: h.system, power: h.power, deployedBy: h.deployedBy ?? "infra", networks,
+      platform: h.platform, system: h.system, power: h.power, deployedBy: h.deployedBy ?? "infra",
+      ...(h.domain && { domain: h.domain }), networks,
       ssh: { port: h.ssh?.port ?? 22 },
       ...(h.resources.cpu && { cpu: h.resources.cpu }),
       ...(h.resources.memory && { memory: bytes(h.resources.memory) }),
@@ -161,32 +162,44 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     const perHost = healthPerHost(s)
     for (const host of Object.keys(perHost ?? {}))
       if (!hostsOf(s).includes(host)) find("health", "error", `service:${name}`, `health names ${host}, where ${name} doesn't run`, host)
+    for (const [key, r] of Object.entries(s.routes ?? {}).sort(byId)) {
+      if (r.hosts && !r.hosts.length) find("routes", "error", `service:${name}`, `route ${key} names no hosts; leave hosts out to serve it on all of ${name}'s`, `${key}:hosts`)
+      for (const host of r.hosts ?? [])
+        if (!hostsOf(s).includes(host)) find("routes", "error", `service:${name}`, `route ${key} names ${host}, where ${name} doesn't run`, `${key}:${host}`)
+    }
     for (const host of hostsOf(s)) {
       if (!ref("references", `service:${name}`, "host", host, hostNames)) continue
       const id = `${name}@${host}`
       const h = input.hosts[host]
       instancesOf[name].push(id)
       realizers[id] = s.realizer ?? "nix"
-      const routeEntries = Object.entries(s.routes ?? {}).sort(byId)
+      const routeEntries = Object.entries(s.routes ?? {}).sort(byId).filter(([, r]) => !r.hosts || r.hosts.includes(host))
       const routes: ResolvedRoute[] = routeEntries.map(([key, r]) => ({
         fqdn: r.fqdn ?? `${key}.${h.domain ?? input.zone}`, ...(r.port !== undefined && { port: r.port }), static: !!r.static,
-        visibility: r.visibility, runtime: !!r.runtime, instance: id,
+        visibility: r.visibility, runtime: !!r.runtime, ...(r.custom !== undefined && { custom: r.custom }), instance: id,
       }))
       routes.forEach((r, i) => {
         const key = routeEntries[i][0]
         if (r.static && r.port !== undefined) find("routes", "error", id, `${r.fqdn} is static and has a port; pick one`, `${key}:static`)
-        if (!r.static && !r.runtime && r.port === undefined) find("routes", "error", id, `${r.fqdn} needs a port, static: true or runtime: true`, `${key}:port`)
+        if (!r.static && !r.runtime && r.custom === undefined && r.port === undefined)
+          find("routes", "error", id, `${r.fqdn} needs a port, static: true, runtime: true or the reason for a custom site`, `${key}:port`)
+        if (r.runtime && r.custom !== undefined) find("routes", "error", id, `${r.fqdn} is made at runtime, so no switch writes a site for custom to describe`, `${key}:custom`)
+        else if (r.custom !== undefined && !r.custom.trim()) find("routes", "error", id, `${r.fqdn}'s custom names no reason for its site`, `${key}:custom`)
       })
       const budget = budgetOn(s, host)
       instances[id] = {
         service: name, host, realizer: s.realizer ?? "nix", routes,
         endpoints: Object.entries(s.endpoints ?? {}).sort(byId).map(([n, e]) => ({
           name: n, port: e.protocol === "ssh" ? hosts[host].ssh.port : e.port, protocol: e.protocol, visibility: e.visibility,
+          ...(e.protocol !== "ssh" && e.caddy !== undefined && { caddy: e.caddy }),
         })),
         state: Object.entries(s.state ?? {}).sort(byId).map(resolveState),
         secrets: secretsOn(s, host).sort(), uses: [],
         ...(budget && { slice: slice(budget) }),
       }
+      for (const e of instances[id].endpoints)
+        if (e.caddy !== undefined && e.protocol !== "tcp") find("routes", "error", id, `endpoint ${e.name} is ${e.protocol}, which Caddy can't hold for it`, `${e.name}:caddy`)
+        else if (e.caddy !== undefined && !e.caddy.trim()) find("routes", "error", id, `endpoint ${e.name}'s caddy names nothing Caddy passes on`, `${e.name}:caddy`)
       edge("runsOn", id, `host:${host}`, false)
       hosts[host].instances.push(id)
       hosts[host].routes.push(...routes)

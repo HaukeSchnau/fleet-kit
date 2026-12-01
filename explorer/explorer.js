@@ -43,7 +43,7 @@ for (const [name, e] of Object.entries(fleet.externals)) node(`ext:${name}`, { k
 for (const [id, i] of Object.entries(fleet.instances)) {
   node(id, { kind: "instance", label: i.service, sub: i.slice ? gib(i.slice.memory) : "", hostName: i.host, realizer: i.realizer, inst: i })
   for (const r of i.routes)
-    node(`route:${r.fqdn}`, { kind: "route", label: r.fqdn, sub: [r.visibility, r.runtime && "runtime", r.static && "static"].filter(Boolean).join(" · "), hostName: i.host, visibility: r.visibility, runtime: r.runtime, realizer: r.runtime ? "runtime" : "nix" })
+    node(`route:${r.fqdn}`, { kind: "route", label: r.fqdn, sub: [r.visibility, r.runtime && "runtime", r.static && "static"].filter(Boolean).join(" · "), hostName: i.host, visibility: r.visibility, runtime: r.runtime, realizer: r.runtime ? "runtime" : "nix", route: r })
   for (const st of i.state) node(`state:${id}:${st.name}`, { kind: "state", label: stateLabel(st), sub: stateSub(st), hostName: i.host })
   for (const sec of i.secrets) node(`secret:${sec}`, { kind: "secret", label: sec, sub: "secret" })
 }
@@ -263,8 +263,12 @@ function details() {
     const probes = [...n.host.health.units.map((p) => p.unit), ...n.host.health.http.map((p) => p.url)]
     facts.push(["deploy probes", [...probes, "the controller answering"].join(", ")])
   }
+  if (n.route) {
+    const r = n.route
+    facts.push(["Caddy site", r.runtime ? "made at runtime" : r.custom ? `its own: ${r.custom}` : r.static ? "its own: files" : `the realizer's: proxies to port ${r.port}`])
+  }
   if (n.inst) {
-    for (const e of n.inst.endpoints) facts.push([`${e.name} endpoint`, `${e.protocol} ${e.port}, ${e.visibility}`])
+    for (const e of n.inst.endpoints) facts.push([`${e.name} endpoint`, `${e.protocol} ${e.port}, ${e.visibility}${e.caddy ? `; Caddy holds it and passes on ${e.caddy}` : ""}`])
     if (n.inst.slice) facts.push(["budget", gib(n.inst.slice.memory)])
     const { health } = fleet.hosts[n.inst.host]
     const probes = [...health.units.filter((p) => p.instance === id).map((p) => p.unit), ...health.http.filter((p) => p.instance === id).map((p) => p.url)]

@@ -282,6 +282,90 @@
             touch $out
           '';
 
+        # The routes realizer gives edge's plain route a Caddy site, and refuses edge when its Caddy
+        # serves a site nothing declares, misses a declared one, or is off.
+        realizer-routes =
+          let
+            eval =
+              {
+                resolved ? example,
+                sites ? [ "www.example.net" ],
+                raw ? [ "*.example.net" ],
+                on ? true,
+              }:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/nixos/routes.nix
+                  {
+                    fleetModel = {
+                      inherit resolved;
+                      host = "edge";
+                    };
+                  }
+                  # The Projects SDK's contract and Caddy, as far as the realizer uses them. The website
+                  # serves its files from a site of its own, and the host's wildcard is a raw site.
+                  (
+                    { config, ... }:
+                    {
+                      options.fleet.services.caddy.virtualHosts = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; };
+                      options.fleet.services.caddy.rawSites = lib.mkOption { };
+                      options.services.caddy = lib.mkOption { };
+                      options.assertions = lib.mkOption { type = lib.types.listOf lib.types.attrs; };
+                      config.fleet.services.caddy.virtualHosts = lib.genAttrs sites (_: { });
+                      config.fleet.services.caddy.rawSites = lib.genAttrs raw (siteLabel: { inherit siteLabel; });
+                      config.services.caddy = {
+                        enable = on;
+                        virtualHosts = lib.mapAttrs (hostName: _: {
+                          inherit hostName;
+                          serverAliases = [ ];
+                        }) config.fleet.services.caddy.virtualHosts;
+                      };
+                    }
+                  )
+                ];
+              }).config;
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            # ci's route with other fields.
+            ci = fields: {
+              resolved = lib.recursiveUpdate example {
+                hosts.edge.routes = map (r: if r.fqdn == "ci.example.net" then r // fields else r) example.hosts.edge.routes;
+              };
+            };
+            site = c: c.fleet.services.caddy.virtualHosts."ci.example.net" or null;
+            expect = name: got: want: lib.optional (got != want) "${name}: got ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            problems =
+              expect "the plain route's site" (site (eval { })) {
+                backend.port = 8080;
+                tailscaleOnly = true;
+              }
+              ++ expect "edge as declared" (failed (eval { })) [ ]
+              ++ expect "a public route" (site (eval (ci { visibility = "public"; }))).tailscaleOnly false
+              ++ expect "a local route" (site (eval (ci { visibility = "local"; }))).sourceRanges [
+                "127.0.0.1/32"
+                "::1/128"
+              ]
+              ++ expect "a custom route" (failed (eval (ci { custom = "signs in first"; }))) [
+                "fleet.json: ci@edge declares ci.example.net, which edge's Caddy doesn't serve"
+              ]
+              ++ expect "a site nothing declares" (failed (eval { sites = [ "www.example.net" "old.example.net" ]; })) [
+                "fleet.json: edge's Caddy serves old.example.net, which nothing on edge declares"
+              ]
+              ++ expect "the host's wildcard missing" (failed (eval { raw = [ ]; })) [
+                "fleet.json: host:edge declares *.example.net, which edge's Caddy doesn't serve"
+              ]
+              ++ expect "Caddy off" (failed (eval { on = false; })) [
+                "fleet.json: edge declares ci.example.net www.example.net *.example.net, but its Caddy is off"
+              ];
+          in
+          pkgs.runCommand "realizer-routes" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
         # The backup's scripts: staging copies, the walk leaves out what restic leaves out, and the
         # check finds live databases that nothing declares.
         realizer-backup-scripts =

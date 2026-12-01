@@ -1,4 +1,4 @@
-// node model/build-test.ts: the health check's findings and probes on small fleets. Exits 1 on a failure.
+// node model/build-test.ts: the route and health checks' findings and probes on small fleets. Exits 1 on a failure.
 import { build } from "./build.ts"
 import type { FleetInput, Host, Service } from "./types.ts"
 
@@ -8,7 +8,7 @@ const fleet = (services: Record<string, Service>, health: Host["health"] = {}): 
   zone: "example.net",
   networks: {},
   externals: {},
-  hosts: { a: { ...linux, health }, mac },
+  hosts: { a: { ...linux, health }, b: { ...linux, domain: "b.example.net" }, mac },
   services,
 })
 const routes = { api: { port: 8000, visibility: "local" }, ui: { port: 8001, visibility: "local" }, live: { visibility: "local", runtime: true } } as const
@@ -28,14 +28,33 @@ const cases: [string, FleetInput, string[]][] = [
   ["one host's probes", fleet({ app: { host: ["a", "mac"], health: { a: { units: ["app.service"] } } } }), []],
 ]
 
+const routeCases: [string, FleetInput, string[]][] = [
+  ["a proxy with its own site", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", custom: "signs in first" } } } }), []],
+  ["a redirect without a port", fleet({ web: { host: "a", routes: { old: { visibility: "local", custom: "redirects to ui" } } } }), []],
+  ["a route with nothing behind it", fleet({ web: { host: "a", routes: { ui: { visibility: "local" } } } }), ["routes:web@a:ui:port"]],
+  ["a runtime route with its own site", fleet({ web: { host: "a", routes: { live: { visibility: "local", runtime: true, custom: "x" } } } }), ["routes:web@a:live:custom"]],
+  ["an empty reason", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", custom: " " } } } }), ["routes:web@a:ui:custom"]],
+  ["a route on a host the service doesn't run on", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", hosts: ["mac"] } } } }), ["routes:service:web:ui:mac"]],
+  ["a route on no host", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", hosts: [] } } } }), ["routes:service:web:ui:hosts"]],
+  ["Caddy holding a UDP port", fleet({ dns: { host: "a", endpoints: { query: { protocol: "udp", port: 53, visibility: "local", caddy: "x" } } } }), ["routes:dns@a:query:caddy"]],
+  ["a name on two hosts", fleet({ web: { host: ["a", "b"], routes: { ui: { port: 8001, visibility: "local", fqdn: "ui.example.net" } } } }), ["routes:web@b:ui.example.net:duplicate:web@a"]],
+]
+
 let failed = 0
-for (const [name, input, expected] of cases) {
-  const resolved = build(input)
-  const ids = resolved.findings.filter((f) => f.check === "health").map((f) => f.id)
-  if (JSON.stringify(ids) !== JSON.stringify(expected)) {
-    console.error(`${name}: found ${JSON.stringify(ids)}, expected ${JSON.stringify(expected)}`)
-    failed++
+for (const [check, list] of [["health", cases], ["routes", routeCases]] as const)
+  for (const [name, input, expected] of list) {
+    const resolved = build(input)
+    const ids = resolved.findings.filter((f) => f.check === check).map((f) => f.id)
+    if (JSON.stringify(ids) !== JSON.stringify(expected)) {
+      console.error(`${name}: found ${JSON.stringify(ids)}, expected ${JSON.stringify(expected)}`)
+      failed++
+    }
   }
+
+const split = build(fleet({ web: { host: ["a", "b"], routes: { ui: { port: 8001, visibility: "local" }, only: { port: 8002, visibility: "local", hosts: ["b"] } } } })).hosts
+if (JSON.stringify([split.a.routes.map((r) => r.fqdn), split.b.routes.map((r) => r.fqdn)]) !== JSON.stringify([["ui.a.example.net"], ["only.b.example.net", "ui.b.example.net"]])) {
+  console.error(`routes limited to b reach ${JSON.stringify([split.a.routes, split.b.routes])}`)
+  failed++
 }
 
 const probes = build(fleet({ web: { host: "a", routes, health: { http: "/health", route: "ui", units: ["web.service"] } } }, { units: ["sshd.service"] })).hosts.a.health
@@ -51,4 +70,4 @@ if (mine.length) {
 }
 
 if (failed) process.exit(1)
-console.log(`${cases.length + 2} health cases pass`)
+console.log(`${cases.length + 2} health and ${routeCases.length + 1} route cases pass`)

@@ -530,6 +530,7 @@
       "ceilings": 6442450944,
       "cpu": 4,
       "deployedBy": "infra",
+      "domain": "core.example.net",
       "health": {
         "http": [
           {
@@ -626,6 +627,7 @@
       "ceilings": 31406948352,
       "cpu": 16,
       "deployedBy": "infra",
+      "domain": "desk.example.net",
       "health": {
         "http": [],
         "units": []
@@ -709,6 +711,7 @@
       "ceilings": 5100273664,
       "cpu": 4,
       "deployedBy": "infra",
+      "domain": "example.net",
       "health": {
         "http": [],
         "units": []

@@ -3,6 +3,6 @@ import { Flake } from "@calder-ci/core"
 
 export const flake = Flake.make({
   packages: ["diagrams", "explorer"],
-  checks: ["diagrams", "explorer", "lint", "realizer-backup", "realizer-backup-scripts", "realizer-health", "realizer-slices", "realizers"],
+  checks: ["diagrams", "explorer", "lint", "realizer-backup", "realizer-backup-scripts", "realizer-health", "realizer-routes", "realizer-slices", "realizers"],
   devShells: ["default"],
 })

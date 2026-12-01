@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 8, 2026-12-01
+
+- feat(routes): plain Caddy sites come from the fleet model's routes
+
 ## Snapshot 7, 2026-12-01
 
 - feat(health): each deploy's probes come from the fleet model

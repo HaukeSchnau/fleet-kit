@@ -23,6 +23,8 @@ export interface ResolvedHost {
   system: System
   power: Power
   deployedBy: "infra" | "fleet"
+  /** Where its routes get their names unless they name themselves; on NixOS its Caddy serves `*.<domain>`. */
+  domain?: string
   networks: Record<string, { address?: string; publicIngress: boolean }>
   ssh: { port: number }
   cpu?: number
@@ -91,7 +93,7 @@ export interface Instance {
   host: string
   realizer: Realizer
   routes: ResolvedRoute[]
-  endpoints: { name: string; port: number; protocol: "tcp" | "udp" | "ssh"; visibility: Visibility }[]
+  endpoints: { name: string; port: number; protocol: "tcp" | "udp" | "ssh"; visibility: Visibility; caddy?: string }[]
   state: ResolvedState[]
   secrets: string[]
   /** Instance ids or `ext:<name>`. */
@@ -106,6 +108,8 @@ export interface ResolvedRoute {
   static: boolean
   visibility: Visibility
   runtime: boolean
+  /** Why a module writes the site instead of the realizer. */
+  custom?: string
   instance: string
 }
 

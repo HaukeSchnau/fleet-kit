@@ -14,6 +14,8 @@ export interface ResolvedFleet {
   externals: Record<string, { provides: string; realizer: Realizer }>
   networks: Record<string, { kind: string; realizer: Realizer }>
   repositories: string[]
+  /** SSH keys that log in somewhere, by name. */
+  keys: Record<string, { publicKey: string; heldOn: string[]; purpose: string }>
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>
@@ -26,8 +28,8 @@ export interface ResolvedHost {
   deployedBy: "infra" | "fleet"
   /** Where its routes get their names unless they name themselves; on NixOS its Caddy serves `*.<domain>`. */
   domain?: string
-  networks: Record<string, { address?: string; publicIngress: boolean }>
-  ssh: { port: number }
+  networks: Record<string, { address?: string; address6?: string; publicIngress: boolean }>
+  ssh: ResolvedSsh
   cpu?: number
   memory?: number
   reserve: number
@@ -52,6 +54,57 @@ export interface ResolvedHost {
     /** URLs that must answer 2xx. */
     http: { instance: string; url: string }[]
   }
+}
+
+/** Who logs in to a host over SSH, and how its clients dial and pin the fleet's hosts. */
+export interface ResolvedSsh {
+  port: number
+  /** "ssh-ed25519 AAAA…", which every fleet host pins. */
+  hostKey?: string
+  passwords: boolean
+  homeKeys: boolean
+  /** Every account that logs in, the host's and its instances', by name. */
+  logins: ResolvedLogin[]
+  /** Every fleet host, this one included, as this host's clients dial and pin it. */
+  hosts: SshPeer[]
+}
+
+export interface ResolvedLogin {
+  name: string
+  purpose: string
+  /** The instance that declares it; the host does when it's absent. */
+  instance?: string
+  /** What sshd runs for every session; the module that makes the account sets it. */
+  command?: string
+  /** The account dials the fleet's hosts by name, as the account of its own name there. */
+  dials: boolean
+  keys: ResolvedGrant[]
+}
+
+export interface ResolvedGrant {
+  /** Its name in the fleet's keys. */
+  key: string
+  /** Its authorized_keys line, apart from a forced command: `from` as an option, the key, its comment. */
+  line: string
+  /** The addresses it may log in from; absent when any may. */
+  from?: string[]
+  /** What it runs whatever the client asks; the module that makes the account writes the key. */
+  command?: string
+}
+
+export interface SshPeer {
+  host: string
+  /** `ssh <name>` reaches it by these: its own name and its aliases. */
+  names: string[]
+  /** What clients dial. */
+  address: string
+  /** Every address it answers on: the dialed one, its name, and its addresses on each network. */
+  addresses: string[]
+  port: number
+  forwardAgent: boolean
+  hostKey?: string
+  /** The accounts that log in there. */
+  logins: string[]
 }
 
 export interface ResolvedState {
@@ -116,7 +169,7 @@ export interface ResolvedRoute {
 
 export type EdgeKind =
   | "memberOf" | "hostedBy" | "provides" | "runsOn" | "serves" | "enters"
-  | "uses" | "storesIn" | "backedUpTo" | "reads" | "buildsFrom"
+  | "uses" | "storesIn" | "backedUpTo" | "reads" | "buildsFrom" | "logsIn"
 
 export interface Edge {
   kind: EdgeKind

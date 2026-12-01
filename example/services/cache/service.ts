@@ -7,4 +7,11 @@ export default service({
   routes: { cache: { port: 5000, visibility: "tailnet" } },
   state: { store: { path: "/var/cache/builds", backup: { none: "rebuilt from the forge" } } },
   budget: { memory: "256M" },
+  logins: {
+    "cache-push": {
+      purpose: "CI pushes what it built",
+      // The cache's module knows where its receiver is.
+      keys: [{ key: "ci-push", from: ["edge"], command: "receive" }],
+    },
+  },
 })

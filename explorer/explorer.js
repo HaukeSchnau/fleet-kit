@@ -47,8 +47,10 @@ for (const [id, i] of Object.entries(fleet.instances)) {
   for (const st of i.state) node(`state:${id}:${st.name}`, { kind: "state", label: stateLabel(st), sub: stateSub(st), hostName: i.host })
   for (const sec of i.secrets) node(`secret:${sec}`, { kind: "secret", label: sec, sub: "secret" })
 }
-for (const [name, host] of Object.entries(fleet.hosts))
+for (const [name, host] of Object.entries(fleet.hosts)) {
   for (const st of host.state) node(`state:${name}:${st.name}`, { kind: "state", label: stateLabel(st), sub: stateSub(st), hostName: name })
+  for (const l of host.ssh.logins) node(`login:${l.name}@${name}`, { kind: "login", label: `${l.name}@${name}`, sub: l.purpose, hostName: name, login: l })
+}
 for (const e of fleet.edges) for (const id of [e.from, e.to]) node(id, { kind: id.split(":")[0], label: id.slice(id.indexOf(":") + 1), sub: "" })
 const nameOf = (n) => (n.kind === "instance" ? `${n.label} on ${n.hostName}` : n.label)
 
@@ -77,6 +79,7 @@ function blastRadius(start) {
       const f = out.get(e.from), t = out.get(e.to)
       if ((e.kind === "runsOn" || e.kind === "hostedBy") && t?.state === "down") changed = set(e.from, "down", `${label(e.to)} is down`) || changed
       if (e.kind === "serves" && f) changed = set(e.to, f.state, `${label(e.from)} is ${f.state}`) || changed
+      if (e.kind === "logsIn" && out.get(`host:${e.to.slice(e.to.lastIndexOf("@") + 1)}`)?.state === "down") changed = set(e.to, "down", "its host is down") || changed
       if (e.kind === "enters" && f?.state === "down" && (entries.get(e.to) || []).every((n) => out.get(n)?.state === "down"))
         changed = set(e.to, "down", `${label(e.from)} is down`) || changed
       if (e.kind === "uses" && t) changed = set(e.from, "degraded", `needs ${label(e.to)}`) || changed
@@ -262,6 +265,20 @@ function details() {
     if (n.host.batch) facts.push(["batch slice", `${gib(n.host.batch.memory)}, shared by ${n.host.batch.classes.join(" and ")}`])
     const probes = [...n.host.health.units.map((p) => p.unit), ...n.host.health.http.map((p) => p.url)]
     facts.push(["deploy probes", [...probes, "the controller answering"].join(", ")])
+    const { ssh } = n.host
+    facts.push(["sshd", `port ${ssh.port}, ${ssh.passwords ? "passwords and keys" : "keys only"}${ssh.homeKeys ? ", ~/.ssh/authorized_keys too" : ""}`])
+    if (ssh.hostKey) facts.push(["host key", `…${ssh.hostKey.slice(-12)}, pinned by every host`])
+    facts.push(["logins", ssh.logins.map((l) => l.name).join(", ") || "none"])
+  }
+  if (n.login) {
+    const l = n.login
+    for (const g of l.keys) {
+      const k = fleet.keys[g.key]
+      facts.push([`key ${g.key}`, [k ? `held on ${k.heldOn.join(", ")}` : "", g.from && `from ${g.from.join(", ")}`, g.command && `runs ${g.command}`].filter(Boolean).join("; ")])
+    }
+    if (l.command) facts.push(["every session runs", l.command])
+    if (l.dials) facts.push(["dials", "the fleet's hosts by name, as itself"])
+    if (l.instance) facts.push(["declared by", l.instance])
   }
   if (n.route) {
     const r = n.route

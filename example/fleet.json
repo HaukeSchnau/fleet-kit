@@ -1,7 +1,7 @@
 {
   "coverage": {
     "manual": 4,
-    "nix": 32,
+    "nix": 37,
     "runtime": 1,
     "stack": 2
   },
@@ -140,6 +140,84 @@
       "from": "host:edge",
       "kind": "hostedBy",
       "to": "ext:hoster"
+    },
+    {
+      "derived": true,
+      "from": "host:core",
+      "kind": "logsIn",
+      "to": "login:alex@desk"
+    },
+    {
+      "derived": true,
+      "from": "host:core",
+      "kind": "logsIn",
+      "to": "login:alex@edge"
+    },
+    {
+      "derived": true,
+      "from": "host:core",
+      "kind": "logsIn",
+      "to": "login:alex@laptop"
+    },
+    {
+      "derived": true,
+      "from": "host:desk",
+      "kind": "logsIn",
+      "to": "login:alex@core"
+    },
+    {
+      "derived": true,
+      "from": "host:desk",
+      "kind": "logsIn",
+      "to": "login:alex@edge"
+    },
+    {
+      "derived": true,
+      "from": "host:desk",
+      "kind": "logsIn",
+      "to": "login:alex@laptop"
+    },
+    {
+      "derived": true,
+      "from": "host:edge",
+      "kind": "logsIn",
+      "to": "login:alex@core"
+    },
+    {
+      "derived": true,
+      "from": "host:edge",
+      "kind": "logsIn",
+      "to": "login:alex@desk"
+    },
+    {
+      "derived": true,
+      "from": "host:edge",
+      "kind": "logsIn",
+      "to": "login:alex@laptop"
+    },
+    {
+      "derived": true,
+      "from": "host:edge",
+      "kind": "logsIn",
+      "to": "login:cache-push@desk"
+    },
+    {
+      "derived": true,
+      "from": "host:laptop",
+      "kind": "logsIn",
+      "to": "login:alex@core"
+    },
+    {
+      "derived": true,
+      "from": "host:laptop",
+      "kind": "logsIn",
+      "to": "login:alex@desk"
+    },
+    {
+      "derived": true,
+      "from": "host:laptop",
+      "kind": "logsIn",
+      "to": "login:alex@edge"
     },
     {
       "derived": false,
@@ -588,6 +666,95 @@
         }
       },
       "ssh": {
+        "homeKeys": false,
+        "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX",
+        "hosts": [
+          {
+            "address": "100.64.0.2",
+            "addresses": [
+              "100.64.0.2",
+              "core"
+            ],
+            "forwardAgent": true,
+            "host": "core",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "core"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.3",
+            "addresses": [
+              "100.64.0.3",
+              "desk",
+              "192.168.1.10"
+            ],
+            "forwardAgent": true,
+            "host": "desk",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov",
+            "logins": [
+              "alex",
+              "cache-push"
+            ],
+            "names": [
+              "desk"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.1",
+            "addresses": [
+              "100.64.0.1",
+              "edge"
+            ],
+            "forwardAgent": true,
+            "host": "edge",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "edge",
+              "gw"
+            ],
+            "port": 2222
+          },
+          {
+            "address": "100.64.0.4",
+            "addresses": [
+              "100.64.0.4",
+              "laptop"
+            ],
+            "forwardAgent": false,
+            "host": "laptop",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "laptop"
+            ],
+            "port": 22
+          }
+        ],
+        "logins": [
+          {
+            "dials": true,
+            "keys": [
+              {
+                "key": "alex",
+                "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex"
+              }
+            ],
+            "name": "alex",
+            "purpose": "Alex and their agents"
+          }
+        ],
+        "passwords": false,
         "port": 22
       },
       "state": [
@@ -684,6 +851,111 @@
         }
       },
       "ssh": {
+        "homeKeys": false,
+        "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov",
+        "hosts": [
+          {
+            "address": "100.64.0.2",
+            "addresses": [
+              "100.64.0.2",
+              "core"
+            ],
+            "forwardAgent": true,
+            "host": "core",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "core"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.3",
+            "addresses": [
+              "100.64.0.3",
+              "desk",
+              "192.168.1.10"
+            ],
+            "forwardAgent": true,
+            "host": "desk",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov",
+            "logins": [
+              "alex",
+              "cache-push"
+            ],
+            "names": [
+              "desk"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.1",
+            "addresses": [
+              "100.64.0.1",
+              "edge"
+            ],
+            "forwardAgent": true,
+            "host": "edge",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "edge",
+              "gw"
+            ],
+            "port": 2222
+          },
+          {
+            "address": "100.64.0.4",
+            "addresses": [
+              "100.64.0.4",
+              "laptop"
+            ],
+            "forwardAgent": false,
+            "host": "laptop",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "laptop"
+            ],
+            "port": 22
+          }
+        ],
+        "logins": [
+          {
+            "dials": true,
+            "keys": [
+              {
+                "key": "alex",
+                "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex"
+              }
+            ],
+            "name": "alex",
+            "purpose": "Alex and their agents"
+          },
+          {
+            "dials": false,
+            "instance": "cache@desk",
+            "keys": [
+              {
+                "command": "receive",
+                "from": [
+                  "100.64.0.1"
+                ],
+                "key": "ci-push",
+                "line": "from=\"100.64.0.1\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKPqJ1dIuCrSEfbTJFr2GTznJXJWrqfNgyT4/LT6/cxs ci@edge"
+              }
+            ],
+            "name": "cache-push",
+            "purpose": "CI pushes what it built"
+          }
+        ],
+        "passwords": false,
         "port": 22
       },
       "state": [],
@@ -767,6 +1039,95 @@
         }
       },
       "ssh": {
+        "homeKeys": false,
+        "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF",
+        "hosts": [
+          {
+            "address": "100.64.0.2",
+            "addresses": [
+              "100.64.0.2",
+              "core"
+            ],
+            "forwardAgent": true,
+            "host": "core",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "core"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.3",
+            "addresses": [
+              "100.64.0.3",
+              "desk",
+              "192.168.1.10"
+            ],
+            "forwardAgent": true,
+            "host": "desk",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov",
+            "logins": [
+              "alex",
+              "cache-push"
+            ],
+            "names": [
+              "desk"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.1",
+            "addresses": [
+              "100.64.0.1",
+              "edge"
+            ],
+            "forwardAgent": true,
+            "host": "edge",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "edge",
+              "gw"
+            ],
+            "port": 2222
+          },
+          {
+            "address": "100.64.0.4",
+            "addresses": [
+              "100.64.0.4",
+              "laptop"
+            ],
+            "forwardAgent": false,
+            "host": "laptop",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "laptop"
+            ],
+            "port": 22
+          }
+        ],
+        "logins": [
+          {
+            "dials": true,
+            "keys": [
+              {
+                "key": "alex",
+                "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex"
+              }
+            ],
+            "name": "alex",
+            "purpose": "Alex and their agents"
+          }
+        ],
+        "passwords": false,
         "port": 2222
       },
       "state": [
@@ -812,6 +1173,95 @@
       "secrets": [],
       "slices": {},
       "ssh": {
+        "homeKeys": false,
+        "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV",
+        "hosts": [
+          {
+            "address": "100.64.0.2",
+            "addresses": [
+              "100.64.0.2",
+              "core"
+            ],
+            "forwardAgent": true,
+            "host": "core",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "core"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.3",
+            "addresses": [
+              "100.64.0.3",
+              "desk",
+              "192.168.1.10"
+            ],
+            "forwardAgent": true,
+            "host": "desk",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov",
+            "logins": [
+              "alex",
+              "cache-push"
+            ],
+            "names": [
+              "desk"
+            ],
+            "port": 22
+          },
+          {
+            "address": "100.64.0.1",
+            "addresses": [
+              "100.64.0.1",
+              "edge"
+            ],
+            "forwardAgent": true,
+            "host": "edge",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "edge",
+              "gw"
+            ],
+            "port": 2222
+          },
+          {
+            "address": "100.64.0.4",
+            "addresses": [
+              "100.64.0.4",
+              "laptop"
+            ],
+            "forwardAgent": false,
+            "host": "laptop",
+            "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV",
+            "logins": [
+              "alex"
+            ],
+            "names": [
+              "laptop"
+            ],
+            "port": 22
+          }
+        ],
+        "logins": [
+          {
+            "dials": true,
+            "keys": [
+              {
+                "key": "alex",
+                "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex"
+              }
+            ],
+            "name": "alex",
+            "purpose": "Alex and their agents"
+          }
+        ],
+        "passwords": false,
         "port": 22
       },
       "state": [],
@@ -1050,6 +1500,25 @@
       "service": "website",
       "state": [],
       "uses": []
+    }
+  },
+  "keys": {
+    "alex": {
+      "heldOn": [
+        "core",
+        "desk",
+        "edge",
+        "laptop"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex",
+      "purpose": "Alex's key, on every host for their agents"
+    },
+    "ci-push": {
+      "heldOn": [
+        "edge"
+      ],
+      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKPqJ1dIuCrSEfbTJFr2GTznJXJWrqfNgyT4/LT6/cxs ci@edge",
+      "purpose": "The CI controller, which pushes what it built into desk's cache"
     }
   },
   "networks": {

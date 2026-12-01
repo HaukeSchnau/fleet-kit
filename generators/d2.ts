@@ -1,7 +1,7 @@
 import type { ViewGraph } from "./views.ts"
 
 const q = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
-const shape: Record<string, string> = { ext: "cloud", state: "cylinder", route: "oval", net: "parallelogram", secret: "hexagon" }
+const shape: Record<string, string> = { ext: "cloud", state: "cylinder", route: "oval", net: "parallelogram", secret: "hexagon", login: "person" }
 
 export function d2(g: ViewGraph): string {
   const key = (id: string) => {

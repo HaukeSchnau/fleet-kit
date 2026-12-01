@@ -4,7 +4,9 @@
 { config, lib, ... }:
 let
   inherit (config.fleetModel) host;
-  missing = lib.filter (p: !(config.systemd.units.${p.unit}.enable or false)) config.fleetModel.self.health.units;
+  missing = lib.filter (
+    p: !(config.systemd.units.${p.unit}.enable or false)
+  ) config.fleetModel.self.health.units;
 in
 {
   assertions = map (p: {

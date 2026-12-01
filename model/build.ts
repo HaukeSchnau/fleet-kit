@@ -1,7 +1,7 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
-import type { Budget, FleetInput, HostClass, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
-import type { Edge, Finding, HostBackup, Instance, ResolvedFleet, ResolvedHost, ResolvedRoute, ResolvedState, Slice } from "./resolved.ts"
+import type { Budget, FleetInput, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
+import type { Edge, Finding, HostBackup, Instance, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedRoute, ResolvedState, Slice, SshPeer } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
 export const bytes = (s: Size): number => Math.round(parseFloat(s) * UNIT[s.slice(-1)])
@@ -125,7 +125,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     const networks: ResolvedHost["networks"] = {}
     for (const [net, hn] of Object.entries(h.networks)) {
       if (!ref("references", `host:${name}`, "network", net, netNames)) continue
-      networks[net] = { ...(hn?.address && { address: hn.address }), publicIngress: !!hn?.publicIngress }
+      networks[net] = { ...(hn?.address && { address: hn.address }), ...(hn?.address6 && { address6: hn.address6 }), publicIngress: !!hn?.publicIngress }
       edge("memberOf", `host:${name}`, `net:${net}`, false)
     }
     if (h.provider && ref("references", `host:${name}`, "provider", h.provider, extNames)) edge("hostedBy", `host:${name}`, `ext:${h.provider}`, false)
@@ -141,7 +141,10 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     hosts[name] = {
       platform: h.platform, system: h.system, power: h.power, deployedBy: h.deployedBy ?? "infra",
       ...(h.domain && { domain: h.domain }), networks,
-      ssh: { port: h.ssh?.port ?? 22 },
+      ssh: {
+        port: h.ssh?.port ?? 22, ...(h.ssh?.hostKey && { hostKey: h.ssh.hostKey }),
+        passwords: !!h.ssh?.passwords, homeKeys: !!h.ssh?.homeKeys, logins: [], hosts: [],
+      },
       ...(h.resources.cpu && { cpu: h.resources.cpu }),
       ...(h.resources.memory && { memory: bytes(h.resources.memory) }),
       reserve: h.resources.reserve ? bytes(h.resources.reserve) : 0,
@@ -301,6 +304,103 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     }
   }
 
+  // SSH: the accounts that log in on each host and the keys that may, and every host as the others'
+  // clients dial and pin it. A key held on one host that logs in on another is an edge between them.
+  const keys = input.keys ?? {}
+  const keyNames = Object.keys(keys).sort()
+  for (const [name, k] of Object.entries(keys).sort(byId)) {
+    if (!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2}( \S.*)?$/.test(k.publicKey))
+      find("ssh", "error", `key:${name}`, "publicKey isn't a key as authorized_keys has it: its type, the key, and a comment if it has one", "publicKey")
+    if (!k.heldOn.length) find("ssh", "error", `key:${name}`, "heldOn names no host, so nothing can log in with it", "heldOn")
+    for (const h of k.heldOn) ref("references", `key:${name}`, "heldOn", h, hostNames)
+  }
+  // The addresses `from` has on the networks it shares with `to`, which a login may limit a key to.
+  const addressesOn = (from: string, to: string) =>
+    Object.keys(hosts[from].networks).filter((n) => n in hosts[to].networks).sort()
+      .flatMap((n) => [hosts[from].networks[n].address, hosts[from].networks[n].address6].filter((a): a is string => !!a))
+  for (const [name, h] of Object.entries(input.hosts).sort(byId)) {
+    const declared: [string, Login, string | undefined][] = Object.entries(h.logins ?? {}).sort(byId).map(([l, x]) => [l, x, undefined])
+    for (const id of hosts[name].instances)
+      for (const [l, x] of Object.entries(input.services[instances[id].service].logins ?? {}).sort(byId)) declared.push([l, x, id])
+    const ssh = hosts[name].ssh
+    for (const [login, x, instance] of declared) {
+      const subject = instance ?? `host:${name}`
+      const other = ssh.logins.find((l) => l.name === login)
+      if (other) {
+        find("ssh", "error", subject, `${login} logs in on ${name} for ${other.instance ?? name} already`, `${login}:duplicate`)
+        continue
+      }
+      if (!x.keys.length) find("ssh", "error", subject, `no key may log in as ${login} on ${name}`, `${login}:keys`)
+      if (x.command !== undefined && !x.command.trim()) find("ssh", "error", subject, `${login}'s command names nothing`, `${login}:command`)
+      const grants: ResolvedGrant[] = []
+      for (const g of x.keys) {
+        const { key, from, command } = typeof g === "string" ? { key: g, from: undefined, command: undefined } : g
+        if (!ref("references", subject, "key", key, keyNames)) continue
+        if (command !== undefined && !command.trim()) find("ssh", "error", subject, `${key}'s command for ${login} names nothing`, `${login}:${key}:command`)
+        let addresses: string[] | undefined
+        if (from) {
+          addresses = []
+          for (const f of from) {
+            if (!ref("references", subject, "from", f, hostNames)) continue
+            const at = addressesOn(f, name)
+            if (!keys[key].heldOn.includes(f)) find("ssh", "error", subject, `${login} lets ${key} in from ${f}, which doesn't hold it`, `${login}:${key}:from:${f}`)
+            else if (!at.length) find("ssh", "error", subject, `${login} lets ${key} in from ${f}, which has no address on a network it shares with ${name}`, `${login}:${key}:from:${f}`)
+            addresses.push(...at)
+          }
+        }
+        grants.push({
+          key, line: `${addresses ? `from="${addresses.join(",")}" ` : ""}${keys[key].publicKey}`,
+          ...(addresses && { from: addresses }), ...(command !== undefined && { command }),
+        })
+        for (const holder of keys[key].heldOn)
+          if (holder !== name && hosts[holder] && (!from || from.includes(holder))) edge("logsIn", `host:${holder}`, `login:${login}@${name}`, true)
+      }
+      realizers[`login:${login}@${name}`] = "nix"
+      ssh.logins.push({ name: login, purpose: x.purpose, ...(instance && { instance }), ...(x.command !== undefined && { command: x.command }), dials: !!x.dials, keys: grants })
+    }
+    ssh.logins.sort((a, b) => (a.name < b.name ? -1 : 1))
+    if (h.ssh?.passwords)
+      find("ssh", "error", `host:${name}`, `${name}'s sshd lets passwords in, so a guessed or leaked one logs in where only the model's keys should`, "passwords")
+    if (h.ssh?.homeKeys)
+      find("ssh", "error", `host:${name}`, `${name}'s sshd also takes keys from ~/.ssh/authorized_keys, which no switch writes or sees`, "homeKeys")
+    if (!h.ssh?.hostKey) find("ssh", "warn", `host:${name}`, `${name} declares no host key, so the fleet's hosts can't pin it`, "hostKey")
+    else if (!/^ssh-ed25519 [A-Za-z0-9+/]+={0,2}$/.test(h.ssh.hostKey))
+      find("ssh", "error", `host:${name}`, `hostKey is "ssh-ed25519 <key>", without a comment`, "hostKey")
+  }
+  const peers: SshPeer[] = []
+  const named = new Map<string, string>()
+  const dialed = Object.values(hosts).some((r) => r.ssh.logins.some((l) => l.dials))
+  for (const [name, h] of Object.entries(input.hosts).sort(byId)) {
+    const names = [name, ...(h.ssh?.aliases ?? [])]
+    for (const n of names) {
+      const other = named.get(n)
+      if (other) find("ssh", "error", `host:${name}`, `${n} names ${other} already`, `alias:${n}`)
+      named.set(n, name)
+    }
+    const r = hosts[name]
+    const address = h.ssh?.address ?? r.networks.tailnet?.address
+    if (!address) {
+      if (dialed) find("ssh", "error", `host:${name}`, `clients have nothing to dial ${name} at: give it ssh.address, or an address on the tailnet`, "address")
+      continue
+    }
+    const onNetworks = Object.keys(r.networks).sort().flatMap((n) => [r.networks[n].address, r.networks[n].address6].filter((a): a is string => !!a))
+    peers.push({
+      host: name, names, address, addresses: [...new Set([address, name, ...onNetworks])], port: r.ssh.port,
+      forwardAgent: !!h.ssh?.forwardAgent, ...(r.ssh.hostKey && { hostKey: r.ssh.hostKey }), logins: r.ssh.logins.map((l) => l.name),
+    })
+  }
+  for (const [name, r] of Object.entries(hosts)) {
+    r.ssh.hosts = peers
+    for (const l of r.ssh.logins.filter((l) => l.dials))
+      for (const p of peers.filter((p) => p.host !== name)) {
+        const there = hosts[p.host].ssh.logins.find((x) => x.name === l.name)
+        const from = addressesOn(name, p.host)
+        const lets = there && there.command === undefined && there.keys.some((g) =>
+          g.command === undefined && keys[g.key].heldOn.includes(name) && (!g.from || g.from.some((a) => from.includes(a))))
+        if (!lets) find("ssh", "error", `host:${name}`, `${l.name} on ${name} dials ${p.host} by name, but no key ${name} holds logs in as ${l.name} there`, `${l.name}:dials:${p.host}`)
+      }
+  }
+
   checkRoutes(hosts, instances, find)
   checkHealth(hosts, find)
   checkCapacity(hosts, instances, find)
@@ -338,6 +438,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     externals: Object.fromEntries(Object.entries(input.externals).sort(byId).map(([n, e]) => [n, { provides: e.provides, realizer: e.realizer }])),
     networks: Object.fromEntries(Object.entries(input.networks).sort(byId).map(([n, v]) => [n, { kind: v.kind, realizer: realizers[`net:${n}`] }])),
     repositories: [...new Set(input.repositories ?? [])].sort(),
+    keys: Object.fromEntries(Object.entries(keys).sort(byId).map(([n, k]) => [n, { publicKey: k.publicKey, heldOn: [...k.heldOn].sort(), purpose: k.purpose }])),
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,

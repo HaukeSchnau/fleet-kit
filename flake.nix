@@ -265,11 +265,22 @@
             };
             problems =
               lib.optional (failed (eval both) != [ ]) "core fails ${toString (failed (eval both))}"
-              ++ lib.optional (
-                failed (eval { "sshd.service" = { }; }) != [
-                  "fleet.json: forge@core probes forge.service, which core doesn't have"
-                ]
-              ) "a missing unit of forge@core passed or reads ${toString (failed (eval { "sshd.service" = { }; }))}"
+              ++
+                lib.optional
+                  (
+                    failed (eval {
+                      "sshd.service" = { };
+                    }) != [
+                      "fleet.json: forge@core probes forge.service, which core doesn't have"
+                    ]
+                  )
+                  "a missing unit of forge@core passed or reads ${
+                    toString (
+                      failed (eval {
+                        "sshd.service" = { };
+                      })
+                    )
+                  }"
               ++ lib.optional (
                 failed (eval (both // { "sshd.service".enable = false; })) == [ ]
               ) "a disabled unit passed";
@@ -308,12 +319,16 @@
                   (
                     { config, ... }:
                     {
-                      options.fleet.services.caddy.virtualHosts = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; };
+                      options.fleet.services.caddy.virtualHosts = lib.mkOption {
+                        type = lib.types.attrsOf lib.types.attrs;
+                      };
                       options.fleet.services.caddy.rawSites = lib.mkOption { };
                       options.services.caddy = lib.mkOption { };
                       options.assertions = lib.mkOption { type = lib.types.listOf lib.types.attrs; };
                       config.fleet.services.caddy.virtualHosts = lib.genAttrs sites (_: { });
-                      config.fleet.services.caddy.rawSites = lib.genAttrs raw (siteLabel: { inherit siteLabel; });
+                      config.fleet.services.caddy.rawSites = lib.genAttrs raw (siteLabel: {
+                        inherit siteLabel;
+                      });
                       config.services.caddy = {
                         enable = on;
                         virtualHosts = lib.mapAttrs (hostName: _: {
@@ -329,34 +344,77 @@
             # ci's route with other fields.
             ci = fields: {
               resolved = lib.recursiveUpdate example {
-                hosts.edge.routes = map (r: if r.fqdn == "ci.example.net" then r // fields else r) example.hosts.edge.routes;
+                hosts.edge.routes = map (
+                  r: if r.fqdn == "ci.example.net" then r // fields else r
+                ) example.hosts.edge.routes;
               };
             };
             site = c: c.fleet.services.caddy.virtualHosts."ci.example.net" or null;
-            expect = name: got: want: lib.optional (got != want) "${name}: got ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            expect =
+              name: got: want:
+              lib.optional (got != want) "${name}: got ${builtins.toJSON got}, expected ${builtins.toJSON want}";
             problems =
               expect "the plain route's site" (site (eval { })) {
                 backend.port = 8080;
                 tailscaleOnly = true;
               }
               ++ expect "edge as declared" (failed (eval { })) [ ]
-              ++ expect "a public route" (site (eval (ci { visibility = "public"; }))).tailscaleOnly false
-              ++ expect "a local route" (site (eval (ci { visibility = "local"; }))).sourceRanges [
-                "127.0.0.1/32"
-                "::1/128"
-              ]
-              ++ expect "a custom route" (failed (eval (ci { custom = "signs in first"; }))) [
-                "fleet.json: ci@edge declares ci.example.net, which edge's Caddy doesn't serve"
-              ]
-              ++ expect "a site nothing declares" (failed (eval { sites = [ "www.example.net" "old.example.net" ]; })) [
-                "fleet.json: edge's Caddy serves old.example.net, which nothing on edge declares"
-              ]
-              ++ expect "the host's wildcard missing" (failed (eval { raw = [ ]; })) [
-                "fleet.json: host:edge declares *.example.net, which edge's Caddy doesn't serve"
-              ]
-              ++ expect "Caddy off" (failed (eval { on = false; })) [
-                "fleet.json: edge declares ci.example.net www.example.net *.example.net, but its Caddy is off"
-              ];
+              ++
+                expect "a public route"
+                  (site (
+                    eval (ci {
+                      visibility = "public";
+                    })
+                  )).tailscaleOnly
+                  false
+              ++
+                expect "a local route"
+                  (site (
+                    eval (ci {
+                      visibility = "local";
+                    })
+                  )).sourceRanges
+                  [
+                    "127.0.0.1/32"
+                    "::1/128"
+                  ]
+              ++
+                expect "a custom route"
+                  (failed (
+                    eval (ci {
+                      custom = "signs in first";
+                    })
+                  ))
+                  [
+                    "fleet.json: ci@edge declares ci.example.net, which edge's Caddy doesn't serve"
+                  ]
+              ++
+                expect "a site nothing declares"
+                  (failed (eval {
+                    sites = [
+                      "www.example.net"
+                      "old.example.net"
+                    ];
+                  }))
+                  [
+                    "fleet.json: edge's Caddy serves old.example.net, which nothing on edge declares"
+                  ]
+              ++
+                expect "the host's wildcard missing"
+                  (failed (eval {
+                    raw = [ ];
+                  }))
+                  [
+                    "fleet.json: host:edge declares *.example.net, which edge's Caddy doesn't serve"
+                  ]
+              ++
+                expect "Caddy off"
+                  (failed (eval {
+                    on = false;
+                  }))
+                  [
+                    "fleet.json: edge declares ci.example.net www.example.net *.example.net, but its Caddy is off"
+                  ];
           in
           pkgs.runCommand "realizer-routes" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
@@ -365,6 +423,381 @@
             fi
             touch $out
           '';
+
+        # The SSH realizer lets in desk's accounts with their keys and pins every host, and the check
+        # refuses desk, or the laptop, whose SSH grants, dials or pins what the model doesn't say.
+        realizer-ssh =
+          let
+            inherit (lib) mkOption types;
+            # The NixOS and nix-darwin options the realizer and the check use.
+            stubs = {
+              options = {
+                services.openssh = {
+                  enable = mkOption { default = false; };
+                  ports = mkOption { default = [ 22 ]; };
+                  listenAddresses = mkOption { default = [ ]; };
+                  startWhenNeeded = mkOption { default = false; };
+                  authorizedKeysInHomedir = mkOption { default = true; };
+                  authorizedKeysFiles = mkOption { default = [ ]; };
+                  authorizedKeysCommand = mkOption { default = "none"; };
+                  settings = mkOption {
+                    type = types.attrsOf types.anything;
+                    default = { };
+                  };
+                  extraConfig = mkOption {
+                    type = types.lines;
+                    default = "";
+                  };
+                };
+                users.users = mkOption {
+                  default = { };
+                  type = types.attrsOf (
+                    types.submodule {
+                      options = {
+                        isNormalUser = mkOption { default = false; };
+                        isSystemUser = mkOption { default = false; };
+                        openssh.authorizedKeys.keys = mkOption {
+                          type = types.listOf types.str;
+                          default = [ ];
+                        };
+                        openssh.authorizedKeys.keyFiles = mkOption { default = [ ]; };
+                      };
+                    }
+                  );
+                };
+                programs.ssh.knownHosts = mkOption {
+                  default = { };
+                  type = types.attrsOf (
+                    types.submodule {
+                      options.hostNames = mkOption { default = [ ]; };
+                      options.publicKey = mkOption { default = null; };
+                      options.publicKeyFile = mkOption { default = null; };
+                    }
+                  );
+                };
+                programs.ssh.extraConfig = mkOption {
+                  type = types.lines;
+                  default = "";
+                };
+                nix.buildMachines = mkOption {
+                  type = types.listOf types.attrs;
+                  default = [ ];
+                };
+                assertions = mkOption { type = types.listOf types.attrs; };
+                system.checks = mkOption { default = [ ]; };
+                environment.etc = mkOption { default = { }; };
+              };
+            };
+            eval =
+              host: platform: extra:
+              evalWith example host platform extra;
+            evalWith =
+              resolved: host: platform: extra:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/${platform}/ssh.nix
+                  stubs
+                  {
+                    _module.args.pkgs = pkgs;
+                    fleetModel = {
+                      inherit resolved host;
+                    };
+                  }
+                  # NixOS lists the home directory's file while it reads keys there.
+                  (
+                    { config, ... }:
+                    {
+                      services.openssh.authorizedKeysFiles =
+                        lib.optional config.services.openssh.authorizedKeysInHomedir "%h/.ssh/authorized_keys"
+                        ++ [ "/etc/ssh/authorized_keys.d/%u" ];
+                      users.users = lib.mapAttrs (_: _: { isNormalUser = true; }) {
+                        alex = { };
+                        cache-push = { };
+                      };
+                    }
+                  )
+                  extra
+                ];
+              }).config;
+            key = name: (lib.findFirst (l: l.name == name) null example.hosts.desk.ssh.logins).keys;
+            # The cache's module writes cache-push's key with its forced command.
+            push = {
+              users.users.cache-push.openssh.authorizedKeys.keys = [
+                ''command="/bin/receive",restrict,${(lib.head (key "cache-push")).line}''
+              ];
+            };
+            realize.fleetModel.ssh.realize = true;
+            desk =
+              extra:
+              eval "desk" "nixos" (
+                {
+                  imports = [
+                    push
+                    realize
+                  ];
+                }
+                // extra
+              );
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            alex = (lib.head (key "alex")).line;
+            other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV";
+            plain = key: {
+              command = null;
+              from = null;
+              inherit key;
+              restrict = false;
+            };
+            pushLine = (lib.head (key "cache-push")).line;
+            pushed = command: restrict: {
+              inherit command restrict;
+              from = [ "100.64.0.1" ];
+              key = lib.concatStringsSep " " (lib.sublist 1 2 (lib.splitString " " pushLine));
+            };
+            # cache-push's key as the cache's module might write it instead.
+            pushedAs =
+              options:
+              desk {
+                users.users.cache-push.openssh.authorizedKeys.keys = lib.mkForce [ "${options},${pushLine}" ];
+              };
+            # A Mac's sshd settings and Alex's key, as nix-darwin writes them.
+            laptop =
+              extraConfig:
+              eval "laptop" "darwin" {
+                services.openssh = {
+                  enable = true;
+                  inherit extraConfig;
+                };
+                users.users.alex.openssh.authorizedKeys.keys = [ alex ];
+              };
+            expect =
+              name: got: want:
+              lib.optional (got != want) "${name}: got ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            problems =
+              expect "desk as declared" (failed (desk { })) [ ]
+              ++ expect "desk's sshd" (removeAttrs (desk { }).services.openssh [ "extraConfig" ]) {
+                enable = true;
+                ports = [ 22 ];
+                authorizedKeysInHomedir = false;
+                authorizedKeysFiles = [ "/etc/ssh/authorized_keys.d/%u" ];
+                authorizedKeysCommand = "none";
+                settings = {
+                  AllowUsers = [
+                    "alex"
+                    "cache-push"
+                  ];
+                  KbdInteractiveAuthentication = false;
+                  PasswordAuthentication = false;
+                  PermitRootLogin = "no";
+                };
+                listenAddresses = [ ];
+                startWhenNeeded = false;
+              }
+              ++ expect "sshd's own check" (lib.length (desk { }).system.checks) 1
+              ++ expect "Alex's key" (desk { }).users.users.alex.openssh.authorizedKeys.keys [ alex ]
+              ++ expect "the pins" (lib.mapAttrs (_: k: k.hostNames) (desk { }).programs.ssh.knownHosts) {
+                core = [
+                  "100.64.0.2"
+                  "core"
+                ];
+                desk = [
+                  "100.64.0.3"
+                  "desk"
+                  "192.168.1.10"
+                ];
+                edge = [
+                  "[100.64.0.1]:2222"
+                  "[edge]:2222"
+                ];
+                laptop = [
+                  "100.64.0.4"
+                  "laptop"
+                ];
+              }
+              ++ expect "edge by its names" (lib.hasInfix
+                "Match localuser alex originalhost edge,gw\n  HostName 100.64.0.1\n  Port 2222\n  ForwardAgent yes\n"
+                (desk { }).programs.ssh.extraConfig
+              ) true
+              ++ expect "a key without its module" (failed (eval "desk" "nixos" realize)) [
+                "fleet.json: cache@desk declares cache-push, which no key logs in as on desk"
+              ]
+              ++
+                expect "an account nothing declares"
+                  (failed (desk {
+                    users.users.root.openssh.authorizedKeys.keys = [ other ];
+                  }))
+                  [
+                    "fleet.json: desk gives root SSH keys, which nothing on desk declares"
+                  ]
+              ++
+                expect "another key"
+                  (failed (desk {
+                    users.users.alex.openssh.authorizedKeys.keys = [ other ];
+                  }))
+                  [
+                    "fleet.json: host:desk declares alex's keys as ${
+                      builtins.toJSON [ (plain (lib.removeSuffix " alex" alex)) ]
+                    }, but desk gives it ${
+                      builtins.toJSON [
+                        (plain other)
+                        (plain (lib.removeSuffix " alex" alex))
+                      ]
+                    }"
+                  ]
+              ++
+                expect "a wrong pin"
+                  (failed (desk {
+                    programs.ssh.knownHosts.old = {
+                      hostNames = [ "[edge]:2222" ];
+                      publicKey = other;
+                    };
+                  }))
+                  [
+                    "fleet.json: programs.ssh.knownHosts.old pins edge ([edge]:2222) as ${other}, but fleet.json gives ${example.hosts.edge.ssh.hostKey}"
+                  ]
+              # Nix pins in base64. edge's key with its comment is edge's key; the laptop's isn't.
+              ++
+                expect "build machines"
+                  (failed (desk {
+                    nix.buildMachines = [
+                      {
+                        hostName = "edge:2222";
+                        sshUser = "alex";
+                        publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUZZbFRWRTNTMExQQmhzMktGQytVTEcvSGxyc0x2ZzhDWkRoUE5zVTRkS0Ygcm9vdEBlZGdlCg==";
+                      }
+                      {
+                        hostName = "100.64.0.1:2222?remote-program=builder";
+                        sshUser = "alex";
+                        publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUdNT3Q5bmVyRVY5bzNRMUV3cEhlSXVvQjcxbkFzNktUdS9NU3c2Zk9ncFYK";
+                      }
+                      {
+                        hostName = "100.64.0.1";
+                        sshUser = "builder";
+                      }
+                    ];
+                  }))
+                  [
+                    "fleet.json: nix.buildMachines dials 100.64.0.1:22, but edge's sshd listens on 2222"
+                    "fleet.json: nix.buildMachines dials 100.64.0.1:22 as builder, who doesn't log in on edge"
+                    "fleet.json: nix.buildMachines pins edge ([100.64.0.1]:2222) as ${other}, but fleet.json gives ${example.hosts.edge.ssh.hostKey}"
+                  ]
+              ++
+                expect "a forced command of another program" (failed (pushedAs ''command="/bin/false",restrict''))
+                  [
+                    "fleet.json: cache@desk declares cache-push's keys as ${
+                      builtins.toJSON [ (pushed "receive" true) ]
+                    }, but desk gives it ${builtins.toJSON [ (pushed "false" true) ]}"
+                  ]
+              ++ expect "a forced command without restrict" (failed (pushedAs ''command="/run/receive"'')) [
+                "fleet.json: cache@desk declares cache-push's keys as ${
+                  builtins.toJSON [ (pushed "receive" true) ]
+                }, but desk gives it ${builtins.toJSON [ (pushed "receive" false) ]}"
+              ]
+              ++
+                expect "a pin in a file"
+                  (failed (desk {
+                    programs.ssh.knownHosts.old = {
+                      hostNames = [ "core" ];
+                      publicKeyFile = builtins.toFile "core.pub" "${other}\n";
+                    };
+                  }))
+                  [
+                    "fleet.json: programs.ssh.knownHosts.old pins core (core) as ${other}, but fleet.json gives ${example.hosts.core.ssh.hostKey}"
+                  ]
+              ++ expect "a service that means a fleet host and names none" (failed (desk {
+                fleetModel.ssh.observed.dials = [
+                  {
+                    by = "the pusher";
+                    hostName = "edg";
+                    user = "cache-push";
+                    inFleet = true;
+                  }
+                ];
+              })) [ "fleet.json: the pusher dials edg:22, which is no fleet host's address" ]
+              ++
+                expect "a host without logins"
+                  (
+                    let
+                      c = evalWith (lib.recursiveUpdate example { hosts.desk.ssh.logins = [ ]; }) "desk" "nixos" {
+                        imports = [ realize ];
+                        users.users.root.openssh.authorizedKeys.keys = [ other ];
+                        # Its clients are still checked.
+                        nix.buildMachines = [ { hostName = "edge"; } ];
+                      };
+                    in
+                    {
+                      failed = failed c;
+                      allowUsers = c.services.openssh.settings ? AllowUsers;
+                    }
+                  )
+                  {
+                    failed = [ "fleet.json: nix.buildMachines dials edge:22, but edge's sshd listens on 2222" ];
+                    allowUsers = false;
+                  }
+              ++
+                expect "restrict with a feature back on" (failed (pushedAs ''command="/run/receive",restrict,pty''))
+                  [
+                    "fleet.json: cache@desk declares cache-push's keys as ${
+                      builtins.toJSON [ (pushed "receive" true) ]
+                    }, but desk gives it ${builtins.toJSON [ (pushed "receive" false) ]}"
+                  ]
+              ++ expect "the laptop as declared" (failed (
+                laptop "PasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthorizedKeysFile none"
+              )) [ ]
+              ++
+                expect "the laptop's limits and forced command"
+                  (failed (
+                    laptop "PasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthorizedKeysFile none\n  DenyUsers root\nMatch User alex\n  ForceCommand /bin/false"
+                  ))
+                  [
+                    "fleet.json: host:laptop declares that alex runs what it asks, but laptop's sshd runs false"
+                    "fleet.json: laptop's sshd limits who logs in with DenyUsers, which fleet.json doesn't say"
+                  ]
+              ++
+                expect "the laptop without keys"
+                  (failed (
+                    laptop "PasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthorizedKeysFile none\nPubkeyAuthentication \"NO\"\nAuthenticationMethods publickey,publickey"
+                  ))
+                  [
+                    "fleet.json: laptop's sshd limits who logs in with PubkeyAuthentication no, which fleet.json doesn't say"
+                    "fleet.json: laptop's sshd limits who logs in with AuthenticationMethods publickey,publickey, which fleet.json doesn't say"
+                  ]
+              ++
+                expect "sshd from a socket"
+                  (failed (desk {
+                    services.openssh.startWhenNeeded = true;
+                  }))
+                  [
+                    "fleet.json: desk's sshd starts from a socket, whose ports the check doesn't see"
+                  ]
+              ++ expect "the laptop with macOS's settings" (failed (laptop "")) [
+                "fleet.json: laptop's sshd lets passwords in, but fleet.json says passwords = false"
+                "fleet.json: laptop's sshd takes keys outside the switch, such as ~/.ssh/authorized_keys, but fleet.json says homeKeys = false"
+              ];
+          in
+          pkgs.runCommand "realizer-ssh" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The build check of the SSH realizer asks sshd what it does for each declared account, Match
+        # blocks applied, and fails on what differs from the model.
+        realizer-ssh-sshd =
+          pkgs.runCommand "realizer-ssh-sshd"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.openssh
+              ];
+            }
+            ''
+              cp ${./realizers/nixos}/sshd-check*.py .
+              python3 sshd-check-test.py
+              touch $out
+            '';
 
         # The backup's scripts: staging copies, the walk leaves out what restic leaves out, and the
         # check finds live databases that nothing declares.

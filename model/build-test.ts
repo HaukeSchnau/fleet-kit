@@ -1,4 +1,5 @@
-// node model/build-test.ts: the route and health checks' findings and probes on small fleets. Exits 1 on a failure.
+// node model/build-test.ts: the route, health and SSH checks' findings, probes and logins on small fleets.
+// Exits 1 on a failure.
 import { build } from "./build.ts"
 import type { FleetInput, Host, Service } from "./types.ts"
 
@@ -40,7 +41,55 @@ const routeCases: [string, FleetInput, string[]][] = [
   ["a name on two hosts", fleet({ web: { host: ["a", "b"], routes: { ui: { port: 8001, visibility: "local", fqdn: "ui.example.net" } } } }), ["routes:web@b:ui.example.net:duplicate:web@a"]],
 ]
 
+// Two Linux hosts on a tailnet, a key on each, and an account on each that the other's key logs in as.
+const key = (n: number) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${String(n).repeat(43)}`
+const sshFleet = (a: Partial<Host> = {}, b: Partial<Host> = {}, services: Record<string, Service> = {}): FleetInput => ({
+  zone: "example.net",
+  networks: { tailnet: { kind: "overlay" }, lan: { kind: "lan" } },
+  externals: {},
+  keys: { ka: { publicKey: `${key(1)} a`, heldOn: ["a"], purpose: "a's" }, kb: { publicKey: key(2), heldOn: ["b"], purpose: "b's" } },
+  hosts: {
+    a: { ...linux, networks: { tailnet: { address: "100.64.0.1", address6: "fd00::1" } }, ssh: { hostKey: key(3) }, logins: { ops: { purpose: "x", keys: ["kb"], dials: true } }, ...a },
+    b: { ...linux, networks: { tailnet: { address: "100.64.0.2" }, lan: { address: "10.0.0.2" } }, ssh: { hostKey: key(4), aliases: ["bee"] }, logins: { ops: { purpose: "x", keys: ["ka"], dials: true } }, ...b },
+  },
+  services,
+})
+const sshCases: [string, FleetInput, string[]][] = [
+  ["each dials the other", sshFleet(), []],
+  ["a key nothing names", sshFleet({ logins: { ops: { purpose: "x", keys: ["kc"] } } }), ["references:host:a:key:kc", "ssh:host:b:ops:dials:a"]],
+  ["from a host that doesn't hold the key", sshFleet({ logins: { ops: { purpose: "x", keys: [{ key: "kb", from: ["a"] }] } } }), ["ssh:host:a:ops:kb:from:a", "ssh:host:b:ops:dials:a"]],
+  ["from a host on no shared network", sshFleet({ networks: { lan: { address: "10.0.0.1" } }, ssh: { hostKey: key(3), address: "10.0.0.1" }, logins: { ops: { purpose: "x", keys: [{ key: "kb", from: ["b"] }] } } }, { networks: { tailnet: { address: "100.64.0.2" } }, logins: {} }), ["ssh:host:a:ops:kb:from:b"]],
+  ["an account twice", sshFleet({}, {}, { svc: { host: "a", logins: { ops: { purpose: "y", keys: ["kb"] } } } }), ["ssh:svc@a:ops:duplicate"]],
+  ["passwords and home keys", sshFleet({ ssh: { hostKey: key(3), passwords: true, homeKeys: true } }), ["ssh:host:a:homeKeys", "ssh:host:a:passwords"]],
+  ["a host key with its comment", sshFleet({ ssh: { hostKey: `${key(3)} root@a` } }), ["ssh:host:a:hostKey"]],
+  ["an alias that names another host", sshFleet({ ssh: { hostKey: key(3), aliases: ["b"] } }), ["ssh:host:b:alias:b"]],
+  ["dialing a host no key of its reaches", sshFleet({}, { logins: { ops: { purpose: "x", keys: ["kb"] } } }), ["ssh:host:a:ops:dials:b"]],
+  ["a forced command for every session", sshFleet({}, { logins: { ops: { purpose: "x", keys: ["ka"], command: "y" } } }), ["ssh:host:a:ops:dials:b"]],
+]
+
 let failed = 0
+for (const [name, input, expected] of sshCases) {
+  const resolved = build(input)
+  const ids = resolved.findings.filter((f) => f.check === "ssh" || f.check === "references").map((f) => f.id)
+  if (JSON.stringify(ids) !== JSON.stringify(expected)) {
+    console.error(`${name}: found ${JSON.stringify(ids)}, expected ${JSON.stringify(expected)}`)
+    failed++
+  }
+}
+const mesh = build(sshFleet({ logins: { ops: { purpose: "x", keys: ["kb"] }, push: { purpose: "z", keys: [{ key: "kb", from: ["b"], command: "receive" }] } } }))
+const push = mesh.hosts.a.ssh.logins.find((l) => l.name === "push")?.keys[0]
+const peerB = mesh.hosts.a.ssh.hosts.find((p) => p.host === "b")
+const meshWant = [
+  { key: "kb", line: `from="100.64.0.2" ${key(2)}`, from: ["100.64.0.2"], command: "receive" },
+  { host: "b", names: ["b", "bee"], address: "100.64.0.2", addresses: ["100.64.0.2", "b", "10.0.0.2"], port: 22, forwardAgent: false, hostKey: key(4), logins: ["ops"] },
+  ["logsIn host:a login:ops@b", "logsIn host:b login:ops@a", "logsIn host:b login:push@a"],
+]
+const meshGot = [push, peerB, mesh.edges.filter((e) => e.kind === "logsIn").map((e) => `${e.kind} ${e.from} ${e.to}`)]
+if (JSON.stringify(meshGot) !== JSON.stringify(meshWant)) {
+  console.error(`the mesh resolves to ${JSON.stringify(meshGot)}, expected ${JSON.stringify(meshWant)}`)
+  failed++
+}
+
 for (const [check, list] of [["health", cases], ["routes", routeCases]] as const)
   for (const [name, input, expected] of list) {
     const resolved = build(input)
@@ -70,4 +119,4 @@ if (mine.length) {
 }
 
 if (failed) process.exit(1)
-console.log(`${cases.length + 2} health and ${routeCases.length + 1} route cases pass`)
+console.log(`${cases.length + 2} health, ${routeCases.length + 1} route and ${sshCases.length + 1} SSH cases pass`)

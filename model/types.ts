@@ -49,8 +49,65 @@ export type HostClass = "agents" | "ci" | "builds" | "maintenance"
 
 export interface HostNetwork {
   address?: string
+  /** Its IPv6 address on the network, when it has one beside `address`. */
+  address6?: string
   /** The host accepts public traffic on this network (ports 80 and 443). */
   publicIngress?: boolean
+}
+
+/** A public SSH key. Its private half stays on the hosts that hold it. */
+export interface Key<H extends string = string> {
+  /** As authorized_keys has it: the type, the key, and a comment if it has one. */
+  publicKey: string
+  /** The hosts that hold the private half. */
+  heldOn: H[]
+  /** What holds it, and what for. */
+  purpose: string
+}
+
+/** A key, by its name in the fleet's `keys`, that may log in as an account. */
+export type Grant<H extends string = string> =
+  | string
+  | {
+      key: string
+      /** Only from these hosts, at their addresses on the networks they share with the account's host. */
+      from?: H[]
+      /**
+       * What the key runs whatever the client asks: the program by name and its arguments, with sshd's
+       * other features off (`restrict`). The module that makes the account writes such a key, since it
+       * knows the program's path; the realizer writes every other key.
+       */
+      command?: string
+    }
+
+/** An account that logs in over SSH. */
+export interface Login<H extends string = string> {
+  /** Who logs in as it, and what for. */
+  purpose: string
+  keys: Grant<H>[]
+  /** What sshd runs for every session of the account, whatever the client asks: the program by name and its
+   *  arguments. The module that makes the account sets it. */
+  command?: string
+  /** The account dials the fleet's hosts by their names (`ssh <host>`), as the account of its own name there. */
+  dials?: boolean
+}
+
+/** The host's sshd, and how clients reach it. */
+export interface HostSsh {
+  /** Defaults to 22. */
+  port?: number
+  /** Its ed25519 host key, "ssh-ed25519 AAAA…" without a comment, which every fleet host pins. */
+  hostKey?: string
+  /** What clients dial when it isn't the host's Tailnet address: a name, or an address on another network. */
+  address?: string
+  /** Names `ssh <name>` reaches it by, beside the host's own. */
+  aliases?: string[]
+  /** Clients forward their SSH agent to it, so that a session there can use their keys. */
+  forwardAgent?: boolean
+  /** sshd lets passwords in, keyboard-interactive ones too, which the build refuses. */
+  passwords?: boolean
+  /** sshd also takes keys from `~/.ssh/authorized_keys`, which no switch writes or sees, so the build refuses it. */
+  homeKeys?: boolean
 }
 
 export interface Host<N extends string = string> {
@@ -68,8 +125,9 @@ export interface Host<N extends string = string> {
   domain?: string
   resources: { cpu?: number; memory?: Size; disk?: Size; reserve?: Size }
   networks: Partial<Record<N, HostNetwork>>
-  /** The host's sshd. Defaults to port 22. */
-  ssh?: { port: number }
+  ssh?: HostSsh
+  /** Accounts that log in over SSH, besides the ones its services declare. */
+  logins?: Record<string, Login>
   budgets?: Partial<Record<HostClass, Budget>>
   /**
    * One ceiling that the listed classes share, as a parent slice around theirs. Each class keeps
@@ -197,6 +255,8 @@ export interface Service<H extends string = string> {
   budget?: Budget | Partial<Record<H, Budget>>
   /** What its instances must show after a switch: one for every instance, or one per host. */
   health?: ServiceHealth | Partial<Record<H, ServiceHealth>>
+  /** Accounts on each of its hosts that log in over SSH for it. */
+  logins?: Record<string, Login<H>>
   realizer?: Realizer
   manual?: Manual[]
 }
@@ -220,6 +280,8 @@ export interface FleetInput<H extends string = string> {
   repositories?: string[]
   /** Where backups go. */
   backup?: { target: string }
+  /** SSH keys that log in somewhere, by name. */
+  keys?: Record<string, Key<H>>
   /** People and accounts whose names must never reach the public tree; the leak guard reads them. */
   identities?: string[]
 }

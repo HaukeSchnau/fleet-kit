@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 10, 2026-12-01
+
+- feat(ssh): who logs in where over SSH comes from the fleet model
+
 ## Snapshot 9, 2026-12-01
 
 - feat(model): repositories, and a map of the fleet that work items point at

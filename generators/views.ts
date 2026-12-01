@@ -14,6 +14,7 @@ export const views = {
   data: { question: "Where does state live, and where does it get backed up?", edges: ["storesIn", "backedUpTo"], groupByHost: true },
   network: { question: "Which networks connect which machines?", edges: ["memberOf", "hostedBy", "provides"], groupByHost: false },
   secrets: { question: "Which instance reads which secret?", edges: ["reads"], groupByHost: false },
+  access: { question: "Which host's keys log in as whom where, over SSH?", edges: ["logsIn"], groupByHost: false },
 } satisfies Record<string, View>
 
 export interface ViewNode { id: string; label: string; kind: string; host?: string }

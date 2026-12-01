@@ -36,7 +36,9 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, their D2, and a map of hosts, services, externals and repositories that work items can point at |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
+| `realizers/darwin/ssh.nix` | A nix-darwin module that compares a Mac's SSH with its entry, without changing it |
+| `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/nixos/sshd-check.py` while they build |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -72,6 +74,32 @@ whose Caddy serves a site nothing declares, or misses one that is declared. It w
 `fleet.services.caddy.virtualHosts`, the host contract of the Projects SDK, and reads them back from
 there and from `fleet.services.caddy.rawSites`. So `realizers/nixos` leaves it out, and a host with
 that contract imports `realizers/nixos/routes.nix` itself.
+
+Who logs in where over SSH is data too. The fleet's `keys` name the public keys and the hosts that
+hold their private halves. A host's `logins`, and a service's on each of its hosts, are the accounts
+sshd lets in, each with the keys that may log in as it: only from some hosts' addresses (`from`), or
+running one command whatever the client asks (`command`). A login that `dials` reaches every host by
+its names, as the account of its own name there. A host's `ssh` gives its port, the ed25519 key every
+host pins, what clients dial and the aliases they use. The build resolves every host's view of the
+others into `fleet.json` (`hosts.<host>.ssh`), and its `ssh` check finds keys that log in from hosts
+that don't hold them, aliases that name two hosts, and a host that dials another as an account no key
+it holds logs in as. `passwords` and `homeKeys` are errors, for an sshd that lets passwords in or
+reads `~/.ssh/authorized_keys`, which no switch writes or sees.
+
+Where `fleetModel.ssh.realize` is on, the NixOS realizer makes sshd let in only those accounts, writes
+their keys, pins every host's key in `/etc/ssh/ssh_known_hosts`, and puts each host's names into
+`/etc/ssh/ssh_config` for the accounts that dial. A key with a forced command comes from the module
+that makes its account, which knows the program. On every host that declares logins, realized or
+not, the check refuses SSH that differs from the model. While the host evaluates: an account with
+keys that nothing declares or other keys than declared, a build machine or another client that dials
+a fleet host at an address or port the model doesn't give it, and a key pinned for a fleet host other
+than the model's. While the system builds, `realizers/nixos/sshd-check.py` asks sshd itself
+(`sshd -T -C user=…,addr=…`) what it does for each declared account from each address it may come
+from, Match blocks applied: its port, AllowUsers and other limits, passwords, keys from home
+directories, the command it forces. On a Mac, `realizers/darwin/ssh.nix` reads what nix-darwin's
+sshd settings grant while it evaluates, so a fleet whose Macs keep their own SSH configuration still
+sees the whole mesh. A host's own modules add what its clients dial and pin elsewhere, such as a
+user's `~/.ssh/config`, to `fleetModel.ssh.observed`.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

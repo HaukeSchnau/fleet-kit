@@ -18,4 +18,16 @@ export default {
   sources: { forge: "forge", fallbacks: ["ext:mirror"] },
   repositories: ["fleet", "website"],
   backup: { target: "object-store" },
+  keys: {
+    alex: {
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex",
+      heldOn: ["edge", "core", "desk", "laptop"],
+      purpose: "Alex's key, on every host for their agents",
+    },
+    "ci-push": {
+      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKPqJ1dIuCrSEfbTJFr2GTznJXJWrqfNgyT4/LT6/cxs ci@edge",
+      heldOn: ["edge"],
+      purpose: "The CI controller, which pushes what it built into desk's cache",
+    },
+  },
 } satisfies Omit<FleetInput<HostName>, "hosts" | "services">

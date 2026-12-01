@@ -538,7 +538,13 @@
           }
         ],
         "units": [
-          "forge.service"
+          {
+            "instance": "forge@core",
+            "unit": "forge.service"
+          },
+          {
+            "unit": "sshd.service"
+          }
         ]
       },
       "instances": [

@@ -42,8 +42,13 @@ export interface ResolvedHost {
   /** What the host's backup takes, from its own state and its instances'. */
   backup: HostBackup
   secrets: string[]
-  /** What decides whether a switch succeeded. */
-  health: { units: string[]; http: { instance: string; url: string }[] }
+  /** What decides whether a switch succeeded: the probes of the host's deploy. */
+  health: {
+    /** Units that must be active; `instance` declares the unit, or the host does when it's absent. */
+    units: { unit: string; instance?: string }[]
+    /** URLs that must answer 2xx. */
+    http: { instance: string; url: string }[]
+  }
 }
 
 export interface ResolvedState {

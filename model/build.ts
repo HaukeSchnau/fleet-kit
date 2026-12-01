@@ -1,6 +1,6 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
-import type { Budget, FleetInput, HostClass, Realizer, Service, Size, State } from "./types.ts"
+import type { Budget, FleetInput, HostClass, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type { Edge, Finding, HostBackup, Instance, ResolvedFleet, ResolvedHost, ResolvedRoute, ResolvedState, Slice } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
@@ -44,6 +44,11 @@ function backUp(b: HostBackup, st: ResolvedState) {
 }
 const budgetOn = (s: Service, host: string): Budget | undefined =>
   !s.budget ? undefined : "memory" in s.budget ? (s.budget as Budget) : (s.budget as Record<string, Budget | undefined>)[host]
+/** A service's health is one for every instance unless its keys are hosts. */
+const healthPerHost = (s: Service): Record<string, ServiceHealth | undefined> | undefined =>
+  s.health && !Object.keys(s.health).every((k) => k === "units" || k === "http" || k === "route")
+    ? (s.health as Record<string, ServiceHealth | undefined>)
+    : undefined
 const secretsOn = (s: Service, host: string): string[] =>
   (s.secrets ?? []).flatMap((e) => (typeof e === "string" ? [e] : e.hosts.includes(host) ? [e.name] : [])).map((n) => n.replaceAll("{host}", host))
 const byId = (a: [string, unknown], b: [string, unknown]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
@@ -143,7 +148,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       instances: [], slices, routes: [], state,
       ...(h.batch && { batch: { ...slice(h.batch), classes: [...new Set(h.batch.classes)].sort() } }),
       backup: { ...(input.backup && { target: input.backup.target }), paths: [], exclude: [], sqlite: [], postgres: [] },
-      secrets: [], health: { units: [...(h.health?.units ?? [])].sort(), http: [] },
+      secrets: [], health: { units: (h.health?.units ?? []).map((unit) => ({ unit })), http: [] },
     }
     for (const st of state) backUp(hosts[name].backup, st)
   }
@@ -153,6 +158,9 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
   const instancesOf: Record<string, string[]> = {}
   for (const [name, s] of Object.entries(input.services).sort(byId)) {
     instancesOf[name] = []
+    const perHost = healthPerHost(s)
+    for (const host of Object.keys(perHost ?? {}))
+      if (!hostsOf(s).includes(host)) find("health", "error", `service:${name}`, `health names ${host}, where ${name} doesn't run`, host)
     for (const host of hostsOf(s)) {
       if (!ref("references", `service:${name}`, "host", host, hostNames)) continue
       const id = `${name}@${host}`
@@ -199,10 +207,26 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         edge("reads", id, `secret:${sec}`, false)
         if (!hosts[host].secrets.includes(sec)) hosts[host].secrets.push(sec)
       }
-      if (s.health?.http) {
-        const route = routes.find((r) => !r.runtime)
-        if (route) hosts[host].health.http.push({ instance: id, url: `https://${route.fqdn}${s.health.http}` })
-        else find("health", "error", id, `health.http is set, but ${name} has no route on ${host} to probe`)
+      const health = perHost ? perHost[host] : (s.health as ServiceHealth | undefined)
+      for (const unit of health?.units ?? []) hosts[host].health.units.push({ unit, instance: id })
+      if (health?.http === undefined) {
+        if (health?.route !== undefined) find("health", "error", id, "health.route is set, but health.http isn't", "route")
+      } else {
+        const keys = routeEntries.map(([key]) => key)
+        const probe = (r: ResolvedRoute) => hosts[host].health.http.push({ instance: id, url: `https://${r.fqdn}${health.http}` })
+        if (!health.http.startsWith("/")) find("health", "error", id, `health.http "${health.http}" is a path and starts with /`, "http")
+        else if (health.route !== undefined) {
+          if (ref("health", id, "route", health.route, keys)) {
+            const r = routes[keys.indexOf(health.route)]
+            if (r.runtime) find("health", "error", id, `${r.fqdn} is made at runtime, not by the switch, so a deploy can't wait for it`, `route:${health.route}`)
+            else probe(r)
+          }
+        } else {
+          const made = routeEntries.filter(([, r]) => !r.runtime).map(([key]) => key)
+          if (made.length === 1) probe(routes[keys.indexOf(made[0])])
+          else if (!made.length) find("health", "error", id, `health.http is set, but ${name} has no route on ${host} to probe`)
+          else find("health", "error", id, `health.http needs health.route to pick one of ${made.join(", ")}`, "route")
+        }
       }
       // Unthrottled: a MemoryHigh stalls everything below it once the slice goes over, so one
       // service's growth would stall the others. Each service keeps its unit's own limits.
@@ -265,6 +289,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
   }
 
   checkRoutes(hosts, instances, find)
+  checkHealth(hosts, find)
   checkCapacity(hosts, instances, find)
   checkPower(input, instances, find)
   checkManual(input, options.exists, find)
@@ -285,6 +310,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     const plain = h.backup.paths.filter((p) => !/[*?[]/.test(p))
     h.backup.paths = h.backup.paths.filter((p) => !plain.some((q) => p.startsWith(`${q === "/" ? "" : q}/`)))
     for (const list of [h.backup.paths, h.backup.exclude, h.backup.sqlite, h.backup.postgres]) list.sort()
+    h.health.units.sort((a, b) => (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0))
     h.health.http.sort((a, b) => (a.instance < b.instance ? -1 : 1))
   }
   const coverage: Record<Realizer, number> = { nix: 0, stack: 0, runtime: 0, manual: 0 }
@@ -325,6 +351,23 @@ function checkRoutes(hosts: Record<string, ResolvedHost>, instances: Record<stri
       if (r.port !== undefined) take(`tcp/${r.port}`, r.instance)
       if (r.visibility === "public" && !Object.values(h.networks).some((n) => n.publicIngress))
         find("routes", "error", r.instance, `${r.fqdn} is public, but ${name} takes no public traffic`, `${r.fqdn}:public`)
+    }
+  }
+}
+
+/** The unit types systemd knows; Calder asks for a unit by its full name. */
+const unitTypes = /\.(service|socket|target|timer|path|mount|automount|swap|slice|scope|device)$/
+
+function checkHealth(hosts: Record<string, ResolvedHost>, find: Find) {
+  for (const [name, h] of Object.entries(hosts)) {
+    const seen = new Map<string, string>()
+    for (const { unit, instance } of h.health.units) {
+      const by = instance ?? `host:${name}`
+      if (h.platform !== "nixos") find("health", "error", by, `${unit} can't be probed: ${name} runs ${h.platform}, without systemd`, unit)
+      else if (!unitTypes.test(unit)) find("health", "error", by, `${unit} needs its unit type, such as .service`, unit)
+      const other = seen.get(unit)
+      if (other) find("health", "error", by, `${unit} is probed on ${name} for ${other} already`, `${unit}:duplicate`)
+      seen.set(unit, by)
     }
   }
 }

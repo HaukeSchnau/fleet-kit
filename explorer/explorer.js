@@ -260,10 +260,15 @@ function details() {
     facts.push(["power", n.host.power])
     for (const [cls, sl] of Object.entries(n.host.slices)) facts.push([`${cls} slice`, `${gib(sl.memory)}${sl.each ? `, ${gib(sl.each)} each` : ""}`])
     if (n.host.batch) facts.push(["batch slice", `${gib(n.host.batch.memory)}, shared by ${n.host.batch.classes.join(" and ")}`])
+    const probes = [...n.host.health.units.map((p) => p.unit), ...n.host.health.http.map((p) => p.url)]
+    facts.push(["deploy probes", [...probes, "the controller answering"].join(", ")])
   }
   if (n.inst) {
     for (const e of n.inst.endpoints) facts.push([`${e.name} endpoint`, `${e.protocol} ${e.port}, ${e.visibility}`])
     if (n.inst.slice) facts.push(["budget", gib(n.inst.slice.memory)])
+    const { health } = fleet.hosts[n.inst.host]
+    const probes = [...health.units.filter((p) => p.instance === id).map((p) => p.unit), ...health.http.filter((p) => p.instance === id).map((p) => p.url)]
+    if (probes.length) facts.push(["deploy probes", probes.join(", ")])
   }
   for (const f of fleet.findings.filter((f) => f.subject === id || f.subject === `host:${n.hostName}` && n.kind === "host"))
     facts.push([`${f.severity} (${f.check})`, `${f.message}${f.accepted ? `; accepted: ${f.accepted}` : ""}`])

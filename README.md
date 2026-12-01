@@ -35,7 +35,7 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, and their D2 |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, and its backup |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, and the check of its deploy probes |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -51,6 +51,13 @@ dumped, and a `cache` or `regenerable` state stays out. The NixOS realizer fills
 (`fleetModel.backup.job`) from that. Before each backup it also looks for live SQLite and DuckDB
 files the job would read that nothing declares, leaves them out, and counts them in
 `restic_backup_undeclared_databases`.
+
+A host's and a service's `health` say what must hold after a switch, or the host's deploy goes back to
+the system it ran: systemd units that must be active, and a path on one of the service's routes that
+must answer 2xx when the host asks it through its own Caddy. The build gathers them per host into
+`fleet.json` (`hosts.<host>.health`) for the deploy to read. Its `health` check finds a route that
+doesn't exist or that only appears at runtime, units on a darwin host, and a unit probed twice, and
+the NixOS realizer refuses a host whose probes name a unit it doesn't have.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

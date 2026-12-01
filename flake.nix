@@ -56,9 +56,10 @@
       });
 
       checks = forAll (pkgs: {
-        # Types, and an example/fleet.json that is fresh and has no errors.
+        # Types, the build's tests, and an example/fleet.json that is fresh and has no errors.
         lint = inSource pkgs "fleet-kit-lint" [ pkgs.nodejs pkgs.typescript ] ''
           tsc -p .
+          node model/build-test.ts
           node example/build.ts --check
           touch $out
         '';
@@ -222,6 +223,58 @@
               ++ lib.optional (failed inJobs == [ ]) "an agent below the jobs' MemoryHigh passed";
           in
           pkgs.runCommand "realizer-slices" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The NixOS realizer refuses a host whose deploy probes a unit it doesn't have, or has disabled.
+        realizer-health =
+          let
+            eval =
+              units:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/nixos/health.nix
+                  {
+                    fleetModel = {
+                      resolved = example;
+                      host = "core";
+                    };
+                  }
+                  # The NixOS options the realizer reads and sets.
+                  {
+                    options.systemd.units = lib.mkOption {
+                      type = lib.types.attrsOf (
+                        lib.types.submodule { options.enable = lib.mkOption { default = true; }; }
+                      );
+                      default = { };
+                    };
+                    options.assertions = lib.mkOption { type = lib.types.listOf lib.types.attrs; };
+                    config.systemd.units = units;
+                  }
+                ];
+              }).config;
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            both = {
+              "forge.service" = { };
+              "sshd.service" = { };
+            };
+            problems =
+              lib.optional (failed (eval both) != [ ]) "core fails ${toString (failed (eval both))}"
+              ++ lib.optional (
+                failed (eval { "sshd.service" = { }; }) != [
+                  "fleet.json: forge@core probes forge.service, which core doesn't have"
+                ]
+              ) "a missing unit of forge@core passed or reads ${toString (failed (eval { "sshd.service" = { }; }))}"
+              ++ lib.optional (
+                failed (eval (both // { "sshd.service".enable = false; })) == [ ]
+              ) "a disabled unit passed";
+          in
+          pkgs.runCommand "realizer-health" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
               printf '%s\n' "$problems" >&2
               exit 1

@@ -74,8 +74,8 @@ export interface Host<N extends string = string> {
    * their share. The capacity check counts the parent once instead of its members.
    */
   batch?: Omit<Budget, "each"> & { classes: HostClass[] }
-  /** Units whose failure after a switch means the switch failed. Everything else only alerts. */
-  health?: { units?: string[] }
+  /** What the host itself must still run after a switch, apart from its services' own. */
+  health?: Health
   /** State no service owns, such as host keys and home directories. */
   state?: Record<string, State>
   manual?: Manual[]
@@ -137,6 +137,26 @@ export type State =
 
 export type StateKind = NonNullable<State["kind"]>
 
+/**
+ * What must hold after a switch, or the host's deploy goes back to the system it ran. Everything
+ * else only alerts. The deploy waits up to 3 minutes for all of it, and also for the host to reach
+ * its deploy controller again, which needs no declaration; a host without probes has only that.
+ */
+export interface Health {
+  /** systemd units that must be active, by their full names ("caddy.service"). darwin hosts have none. */
+  units?: string[]
+}
+
+export interface ServiceHealth extends Health {
+  /**
+   * A path on one of the service's routes that must answer 2xx, asked from the host itself, so the
+   * request goes through the host's Caddy.
+   */
+  http?: string
+  /** The key of the route `http` asks, when the service has more than one. */
+  route?: string
+}
+
 export interface Service<H extends string = string> {
   /** One host, or several: each gets its own instance `<service>@<host>`. */
   host: H | H[]
@@ -153,7 +173,8 @@ export interface Service<H extends string = string> {
   uses?: string[]
   /** One budget for every instance, or one per host. */
   budget?: Budget | Partial<Record<H, Budget>>
-  health?: { http?: string; units?: string[] }
+  /** What its instances must show after a switch: one for every instance, or one per host. */
+  health?: ServiceHealth | Partial<Record<H, ServiceHealth>>
   realizer?: Realizer
   manual?: Manual[]
 }

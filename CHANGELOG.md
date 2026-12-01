@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 7, 2026-12-01
+
+- feat(health): each deploy's probes come from the fleet model
+
 ## Snapshot 6, 2026-11-30
 
 - fix(slices): only jobs run below a MemoryHigh

@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 14, 2026-12-02
+
+- feat(tailnet): hosts join the tailnet as the fleet model says, and the policy's tag owners follow from it
+
 ## Snapshot 13, 2026-12-02
 
 - feat(secrets): each host reads only its own copy of the secrets its model declares

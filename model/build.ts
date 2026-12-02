@@ -3,7 +3,7 @@
 import type { Budget, FleetInput, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
   Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
-  ResolvedRoute, ResolvedSecrets, ResolvedState, Slice, SshPeer,
+  ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, TailnetTest,
 } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
@@ -530,6 +530,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
   }
 
   const secrets = resolveSecrets(input, hosts, hostNames, find)
+  const tailnet = resolveTailnet(input, hosts, instances, caches, [...edges.values()], find)
 
   checkRoutes(hosts, instances, find)
   checkHealth(hosts, find)
@@ -571,6 +572,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     keys: Object.fromEntries(Object.entries(keys).sort(byId).map(([n, k]) => [n, { publicKey: k.publicKey, heldOn: [...k.heldOn].sort(), purpose: k.purpose }])),
     caches,
     ...(secrets && { secrets }),
+    ...(tailnet && { tailnet }),
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,
@@ -624,6 +626,149 @@ function resolveSecrets(input: FleetInput, hosts: Record<string, ResolvedHost>, 
     default: s.default, copies: s.copies,
     files: Object.fromEntries(Object.entries(s.files).sort(byId).map(([n, f]) => [n, { path: f.path, recipients: [...f.recipients] }])),
     recipients: Object.fromEntries(Object.entries(s.recipients).sort(byId).map(([n, r]) => [n, { age: r.age, heldOn: [...r.heldOn].sort(), purpose: r.purpose }])),
+  }
+}
+
+/** A MagicDNS name: one DNS label, lowercase. */
+const magicDnsName = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
+// As Tailscale's client checks a tag: a letter after "tag:", then letters, digits or dashes.
+const tailscaleTag = /^tag:[A-Za-z][A-Za-z0-9-]*$/
+
+/**
+ * The tailnet Tailscale provisions: how each host on it joins, and the parts of its policy that follow
+ * from the fleet: who owns the hosts' tags, the hosts someone signed in by hand whose tags the policy's
+ * stack sets, and a test for each connection the fleet relies on over the tailnet, which Tailscale runs
+ * whenever the policy changes. A connection is a login a host's key may use on another host, a build it
+ * sends there, a use of another host's service, the forge it rebuilds from and the caches it substitutes
+ * from, each over the routes and endpoints the tailnet may reach; and the owners' own devices reach
+ * every route on the tailnet.
+ */
+function resolveTailnet(
+  input: FleetInput, hosts: Record<string, ResolvedHost>, instances: Record<string, Instance>,
+  caches: Record<string, ResolvedCache>, edges: Edge[], find: Find,
+): ResolvedTailnet | undefined {
+  for (const [name, n] of Object.entries(input.networks).sort(byId))
+    if (n.tailscale && name !== "tailnet") find("tailscale", "error", `net:${name}`, `only the network called tailnet can be a tailnet, which routes and endpoints mean by their visibility`, "tailscale")
+  const t = input.networks.tailnet?.tailscale
+  if (!t) {
+    for (const [name, h] of Object.entries(input.hosts).sort(byId))
+      if (h.tailscale) find("tailscale", "error", `host:${name}`, `${name} declares how it joins a tailnet, but no network called tailnet declares tailscale`, "tailscale")
+    return undefined
+  }
+  if (!t.owners.length) find("tailscale", "error", "net:tailnet", "no one owns the tailnet's tags", "owners")
+  const names = new Map<string, string>()
+  for (const [name, h] of Object.entries(input.hosts).sort(byId)) {
+    const subject = `host:${name}`
+    const r = hosts[name]
+    const ts = h.tailscale
+    if (!("tailnet" in r.networks)) {
+      if (ts) find("tailscale", "error", subject, `${name} declares how it joins the tailnet, but isn't on it`, "tailscale")
+      continue
+    }
+    if (!ts) {
+      find("tailscale", "error", subject, `${name} is on the tailnet, but declares no tailscale, so nothing says how it joins`, "tailscale")
+      continue
+    }
+    const tags = [...new Set(ts.tags ?? [])].sort()
+    for (const tag of tags) if (!tailscaleTag.test(tag)) find("tailscale", "error", subject, `${tag} isn't a tag: "tag:", a letter, then letters, digits or dashes`, `tag:${tag}`)
+    if (tags.length && ts.owner !== undefined) find("tailscale", "error", subject, `${name} has tags, so it belongs to them, not to ${ts.owner}`, "owner")
+    else if (!tags.length && ts.owner === undefined) find("tailscale", "error", subject, `${name} has no tags and no owner, so nothing says whose device it is`, "owner")
+    else if (ts.owner !== undefined && !t.owners.includes(ts.owner)) find("tailscale", "error", subject, `${name} is signed in as ${ts.owner}, who doesn't own the tailnet`, "owner")
+    if (ts.deviceId !== undefined && !/^[0-9]+$/.test(ts.deviceId)) find("tailscale", "error", subject, `deviceId is the device's numeric ID, as the coordination server's API gives it`, "deviceId")
+    else if (ts.deviceId !== undefined && !tags.length) find("tailscale", "error", subject, `deviceId lets the policy's stack give ${name} its tags, and it has none`, "deviceId")
+    if (ts.app && h.platform !== "darwin") find("tailscale", "error", subject, `${name} runs ${h.platform}, which has no Tailscale app`, "app")
+    const label = ts.name ?? name
+    if (!magicDnsName.test(label)) find("tailscale", "error", subject, `${label} isn't a MagicDNS name: one lowercase DNS label`, "name")
+    const other = names.get(label)
+    if (other) find("tailscale", "error", subject, `${label} is ${other}'s MagicDNS name already`, `name:${label}`)
+    names.set(label, name)
+    if (!r.networks.tailnet.address) find("tailscale", "error", subject, `${name} has no address on the tailnet, which the policy's tests name`, "address")
+    const fqdn = `${label}.${t.domain}`
+    for (const route of r.routes)
+      if (route.fqdn.endsWith(`.${t.domain}`) && route.fqdn !== fqdn)
+        find("tailscale", "error", route.instance, `${route.fqdn} is below the tailnet's domain, where tailscaled gives ${name} a certificate only for ${fqdn}`, route.fqdn)
+    r.tailscale = {
+      name: label, fqdn, tags, ...(ts.owner !== undefined && { owner: ts.owner }),
+      acceptDns: ts.acceptDns ?? true, acceptRoutes: ts.acceptRoutes ?? false, app: !!ts.app,
+      joins: tags.length && ts.deviceId === undefined ? "key" : "hand", ...(ts.deviceId !== undefined && { deviceId: ts.deviceId }),
+      certificate: r.routes.some((route) => route.fqdn === fqdn),
+    }
+  }
+
+  // Each connection by its source, a host's name or an owner's login, and protocol; then by destination.
+  const conns = new Map<string, Map<string, { host: string; address: string; port: number; why: Set<string> }>>()
+  const node = (host: string) => (hosts[host]?.tailscale ? hosts[host].networks.tailnet.address : undefined)
+  // `dials` is the address a client dials, which stands in the test when it is one of the host's Tailscale
+  // addresses; a name stands for its IPv4 one, as MagicDNS answers it.
+  const connect = (src: string, proto: "tcp" | "udp", to: string, port: number, why: string, dials?: string) => {
+    const v4 = node(to)
+    if (v4 === undefined || src === to) return
+    if (hosts[src] && node(src) === undefined) return
+    const address = dials !== undefined && dials === hosts[to].networks.tailnet.address6 ? dials : v4
+    const key = `${proto} ${src}`
+    const dsts = conns.get(key) ?? new Map<string, { host: string; address: string; port: number; why: Set<string> }>()
+    conns.set(key, dsts)
+    const dst = dsts.get(`${address} ${port}`) ?? { host: to, address, port, why: new Set<string>() }
+    dsts.set(`${address} ${port}`, dst)
+    dst.why.add(why)
+  }
+  // A dial reaches a host over the tailnet unless it names the host's address on another network.
+  const overTailnet = (to: string, address: string) =>
+    !Object.entries(hosts[to].networks).some(([n, a]) => n !== "tailnet" && (a.address === address || a.address6 === address))
+  // What a service offers the tailnet: its routes through its host's Caddy, its endpoints on their ports.
+  const offers = (from: string, id: string, why: (what: string) => string) => {
+    const to = instances[id].host
+    for (const r of instances[id].routes) if (r.visibility === "tailnet") connect(from, "tcp", to, 443, why(r.fqdn))
+    for (const e of instances[id].endpoints)
+      if (e.visibility === "tailnet") connect(from, e.protocol === "udp" ? "udp" : "tcp", to, e.port, why(`${id}'s ${e.name}`))
+  }
+  for (const e of edges) {
+    if (e.kind === "logsIn") {
+      const from = e.from.slice("host:".length)
+      const [login, to] = e.to.slice("login:".length).split("@")
+      const peer = hosts[from]?.ssh.hosts.find((p) => p.host === to)
+      if (peer && overTailnet(to, peer.address)) connect(from, "tcp", to, hosts[to].ssh.port, `SSH as ${login}`, peer.address)
+    } else if (e.kind === "uses" && e.via?.includes("tailnet")) {
+      offers(instances[e.from].host, e.to, (what) => `${instances[e.from].service} uses ${what}`)
+    } else if (e.kind === "buildsFrom" && e.via?.includes("tailnet") && instances[e.to]) {
+      offers(e.from.slice("host:".length), e.to, (what) => `rebuilds from ${what}`)
+    }
+  }
+  for (const [from, h] of Object.entries(hosts).sort(byId)) {
+    for (const b of h.nix?.builders ?? [])
+      if (b.host !== undefined && overTailnet(b.host, b.address)) connect(from, "tcp", b.host, b.port, `Nix builds for ${b.systems.join(", ")}`, b.address)
+    for (const s of h.nix?.substituters ?? []) {
+      const id = caches[s.cache]?.instance
+      const site = new URL(s.url).hostname
+      for (const r of id ? instances[id].routes : [])
+        if (r.visibility === "tailnet" && r.fqdn === site) connect(from, "tcp", instances[id!].host, 443, `substitutes from ${s.cache}`)
+    }
+  }
+  for (const owner of t.owners)
+    for (const [to, h] of Object.entries(hosts).sort(byId))
+      for (const r of h.routes) if (r.visibility === "tailnet") connect(owner, "tcp", to, 443, r.fqdn)
+
+  const tests: TailnetTest[] = [...conns.entries()].map(([key, dsts]) => {
+    const [proto, src] = key.split(" ") as ["tcp" | "udp", string]
+    const host = hosts[src] ? src : undefined
+    return {
+      src: host !== undefined ? node(host)! : src, ...(host !== undefined && { host }), proto,
+      accept: [...dsts.values()]
+        .sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : a.address < b.address ? -1 : a.address > b.address ? 1 : a.port - b.port))
+        .map((d) => ({ host: d.host, address: d.address, port: d.port, why: [...d.why].sort() })),
+    }
+  })
+  // Hosts in name order, then the owners' devices; tcp before udp.
+  const order = (x: TailnetTest) => `${x.host === undefined ? 1 : 0} ${x.host ?? x.src} ${x.proto}`
+  tests.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))
+
+  const tags = [...new Set(Object.values(hosts).flatMap((h) => h.tailscale?.tags ?? []))].sort()
+  return {
+    network: "tailnet", domain: t.domain, owners: [...t.owners],
+    tagOwners: Object.fromEntries(tags.map((tag) => [tag, [...t.owners]])),
+    devices: Object.entries(hosts).sort(byId).flatMap(([host, h]) =>
+      h.tailscale?.deviceId !== undefined && h.tailscale.tags.length ? [{ host, id: h.tailscale.deviceId, tags: h.tailscale.tags }] : []),
+    tests,
   }
 }
 

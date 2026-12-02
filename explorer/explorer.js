@@ -269,6 +269,12 @@ function details() {
     facts.push(["sshd", `port ${ssh.port}, ${ssh.passwords ? "passwords and keys" : "keys only"}${ssh.homeKeys ? ", ~/.ssh/authorized_keys too" : ""}`])
     if (ssh.hostKey) facts.push(["host key", `…${ssh.hostKey.slice(-12)}, pinned by every host`])
     facts.push(["logins", ssh.logins.map((l) => l.name).join(", ") || "none"])
+    const ts = n.host.tailscale
+    if (ts) {
+      const who = ts.tags.length ? ts.tags.join(", ") : `${ts.owner}'s device`
+      const how = ts.joins === "key" ? "joins with a key its install mints" : "signed in by hand"
+      facts.push(["Tailscale", `${ts.fqdn}, ${who}, ${how}; ${ts.acceptDns ? "takes" : "doesn't take"} the tailnet's DNS, ${ts.acceptRoutes ? "takes" : "doesn't take"} its routes`])
+    }
     const { nix } = n.host
     if (nix) {
       facts.push(["substitutes from", nix.substituters.map((s) => s.cache).join(", ")])

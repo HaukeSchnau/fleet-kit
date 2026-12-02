@@ -1,0 +1,68 @@
+// The example's tailnet policy. `node example/build.ts` writes tailnet-policy.hujson from it, with the
+// parts that follow from the fleet where their markers stand.
+{
+	// Everyone on the tailnet reaches everything; the tests below say what the fleet needs of it.
+	"grants": [
+		{"src": ["*"], "dst": ["*"], "ip": ["*"]},
+	],
+
+	"tagOwners": {"tag:server": ["alex@example.net"]},
+
+	// Each connection the fleet relies on over the tailnet, from the fleet model; Tailscale refuses a
+	// policy that breaks one.
+	"tests": [
+		// core
+		{
+			"src": "100.64.0.2",
+			"accept": [
+				"100.64.0.3:22", // desk: SSH as alex
+				"100.64.0.3:443", // desk: substitutes from builds
+				"100.64.0.1:2222", // edge: SSH as alex
+				"100.64.0.4:22", // laptop: SSH as alex
+			],
+		},
+		// desk
+		{
+			"src": "100.64.0.3",
+			"accept": [
+				"100.64.0.2:22", // core: SSH as alex; agents uses forge@core's ssh; ci-agent uses forge@core's ssh; rebuilds from forge@core's ssh
+				"100.64.0.2:443", // core: agents uses git.core.example.net; ci-agent uses git.core.example.net; rebuilds from git.core.example.net
+				"100.64.0.1:443", // edge: agents uses ci.example.net; ci-agent uses ci.example.net
+				"100.64.0.1:2222", // edge: SSH as alex
+				"100.64.0.4:22", // laptop: SSH as alex
+			],
+		},
+		// edge
+		{
+			"src": "100.64.0.1",
+			"accept": [
+				"100.64.0.2:22", // core: SSH as alex; ci uses forge@core's ssh; ci-agent uses forge@core's ssh; rebuilds from forge@core's ssh
+				"100.64.0.2:443", // core: ci uses git.core.example.net; ci-agent uses git.core.example.net; rebuilds from git.core.example.net
+				"100.64.0.3:22", // desk: Nix builds for x86_64-linux; SSH as alex; SSH as cache-push
+				"100.64.0.3:443", // desk: ci-agent uses cache.desk.example.net; substitutes from builds
+				"100.64.0.4:22", // laptop: SSH as alex
+			],
+		},
+		// laptop
+		{
+			"src": "100.64.0.4",
+			"accept": [
+				"100.64.0.2:22", // core: Nix builds for aarch64-linux; SSH as alex; agents uses forge@core's ssh; rebuilds from forge@core's ssh
+				"100.64.0.2:443", // core: agents uses git.core.example.net; rebuilds from git.core.example.net
+				"100.64.0.3:22", // desk: SSH as alex
+				"100.64.0.3:443", // desk: substitutes from builds
+				"100.64.0.1:443", // edge: agents uses ci.example.net
+				"100.64.0.1:2222", // edge: SSH as alex
+			],
+		},
+		// alex@example.net's own devices
+		{
+			"src": "alex@example.net",
+			"accept": [
+				"100.64.0.2:443", // core: git.core.example.net
+				"100.64.0.3:443", // desk: cache.desk.example.net
+				"100.64.0.1:443", // edge: ci.example.net
+			],
+		},
+	],
+}

@@ -57,11 +57,12 @@
 
       checks = forAll (pkgs: {
         # Types, the build's tests, and an example/fleet.json that is fresh and has no errors, with
-        # secrets files and copies that match it.
+        # secrets files and copies that match it and a fresh tailnet policy.
         lint = inSource pkgs "fleet-kit-lint" [ pkgs.nodejs pkgs.typescript ] ''
           tsc -p .
           node model/build-test.ts
           node model/secrets-test.ts
+          node model/tailnet-test.ts
           node example/build.ts --check
           touch $out
         '';
@@ -1401,6 +1402,245 @@
               ) "a host without a job got a backup";
           in
           pkgs.runCommand "realizer-backup" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The NixOS realizer joins edge, core and desk to the tailnet with their tags, names and settings,
+        # lets Caddy fetch the certificate of a host's MagicDNS name when a route has it, and gives edge,
+        # which doesn't take the tailnet's DNS, the others' names. The check refuses what the model doesn't
+        # describe, on NixOS and on the laptop.
+        realizer-tailscale =
+          let
+            inherit (lib) mkOption types;
+            option = default: mkOption { inherit default; };
+            # The NixOS and nix-darwin options the realizer and the check use, and the units NixOS's
+            # Tailscale module makes.
+            nixosStubs =
+              { config, ... }:
+              {
+                options = {
+                  services.tailscale = {
+                    enable = option false;
+                    interfaceName = option "tailscale0";
+                    extraUpFlags = option [ ];
+                    extraSetFlags = option [ ];
+                    extraDaemonFlags = option [ ];
+                    authKeyFile = option null;
+                    authKeyParameters = option {
+                      ephemeral = null;
+                      preauthorized = null;
+                      baseURL = null;
+                    };
+                    permitCertUid = option null;
+                    useRoutingFeatures = option "none";
+                    relayServerPort = option null;
+                  };
+                  services.caddy.user = option "caddy";
+                  networking.hosts = mkOption {
+                    type = types.attrsOf (types.listOf types.str);
+                    default = { };
+                  };
+                  systemd.services = mkOption {
+                    type = types.attrsOf (
+                      types.submodule {
+                        freeformType = types.attrsOf types.anything;
+                        options.enable = option true;
+                      }
+                    );
+                    default = { };
+                  };
+                  assertions = mkOption { type = types.listOf types.attrs; };
+                };
+                config.systemd.services = lib.mkIf config.services.tailscale.enable (
+                  {
+                    tailscaled = { };
+                    tailscaled-set = { };
+                  }
+                  // lib.optionalAttrs (config.services.tailscale.authKeyFile != null) {
+                    tailscaled-autoconnect = { };
+                  }
+                );
+              };
+            darwinStubs = {
+              options = {
+                services.tailscale = {
+                  enable = option false;
+                  overrideLocalDns = option false;
+                };
+                assertions = mkOption { type = types.listOf types.attrs; };
+              };
+            };
+            eval =
+              resolved: host: platform: extra:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  (if platform == "nixos" then ./realizers/nixos/tailscale.nix else ./realizers/darwin/tailscale.nix)
+                  (if platform == "nixos" then nixosStubs else darwinStubs)
+                  {
+                    fleetModel = {
+                      inherit resolved host;
+                    };
+                  }
+                  extra
+                ];
+              }).config;
+            # A NixOS host the realizer realizes, with the key its install mints.
+            realized =
+              host: extra:
+              eval example host "nixos" {
+                imports = [ extra ];
+                fleetModel.tailscale.realize = true;
+                services.tailscale.authKeyFile = "/var/lib/tailscale/join-key";
+              };
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            expect =
+              name: got: want:
+              lib.optional (got != want) "${name} is ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            refuses =
+              name: c: message:
+              lib.optional (
+                !(lib.any (m: lib.hasInfix message m) (failed c))
+              ) "${name} passed or reads ${toString (failed c)}";
+            edge = realized "edge" { };
+            desk = realized "desk" { };
+            # The laptop runs nix-darwin's tailscaled.
+            laptop.services.tailscale.enable = true;
+            # A route on edge with its MagicDNS name.
+            certified = lib.recursiveUpdate example {
+              hosts.edge.tailscale.certificate = true;
+            };
+            withCertificate = eval certified "edge" "nixos" {
+              fleetModel.tailscale.realize = true;
+              services.tailscale.authKeyFile = "/var/lib/tailscale/join-key";
+            };
+            problems =
+              expect "edge's failures" (failed edge) [ ]
+              ++ expect "edge's join" edge.services.tailscale.extraUpFlags [
+                "--advertise-tags=tag:server"
+                "--hostname=edge"
+                "--accept-dns=false"
+                "--accept-routes=false"
+              ]
+              ++ expect "edge's settings at every start" edge.services.tailscale.extraSetFlags [
+                "--hostname=edge"
+                "--accept-dns=false"
+                "--accept-routes=false"
+              ]
+              ++ expect "edge's /etc/hosts" edge.networking.hosts {
+                "100.64.0.2" = [ "core" ];
+                "100.64.0.3" = [ "desk" ];
+                "100.64.0.4" = [ "laptop" ];
+              }
+              ++ expect "edge's certificates" edge.services.tailscale.permitCertUid null
+              ++ expect "desk's failures" (failed desk) [ ]
+              ++ expect "desk's routes" desk.services.tailscale.extraSetFlags [
+                "--hostname=desk"
+                "--accept-dns=true"
+                "--accept-routes=true"
+              ]
+              ++ expect "desk's /etc/hosts" desk.networking.hosts { }
+              ++ expect "a certificate's failures" (failed withCertificate) [ ]
+              ++ expect "a certificate" withCertificate.services.tailscale.permitCertUid "caddy"
+              ++ refuses "desk left alone" (eval example "desk" "nixos"
+                { }
+              ) "desk is on the tailnet, but Tailscale's client is off"
+              ++ refuses "desk without its key" (eval example "desk" "nixos" {
+                fleetModel.tailscale.realize = true;
+              }) "authKeyFile is unset"
+              ++ refuses "a host off the tailnet" (eval (
+                example
+                // {
+                  hosts = example.hosts // {
+                    core = removeAttrs example.hosts.core [ "tailscale" ];
+                  };
+                }
+              ) "core" "nixos" { services.tailscale.enable = true; }) "core isn't on the tailnet"
+              ++ refuses "advertised routes" (realized "desk" {
+                services.tailscale.extraUpFlags = [ "--advertise-routes=10.0.0.0/8" ];
+              }) "tailscale up takes --advertise-routes"
+              ++ refuses "Tailscale SSH" (realized "desk" {
+                services.tailscale.extraSetFlags = [ "--ssh" ];
+              }) "tailscale set takes --ssh"
+              ++ refuses "other tags" (realized "desk" {
+                services.tailscale.extraUpFlags = lib.mkForce [
+                  "--advertise-tags=tag:other"
+                  "--hostname=desk"
+                  "--accept-dns=true"
+                  "--accept-routes=true"
+                ];
+              }) "--advertise-tags=tag:other; fleet.json says tag:server"
+              ++ refuses "a setting left to the last login" (realized "desk" {
+                services.tailscale.extraSetFlags = lib.mkForce [ "--hostname=desk" ];
+              }) "tailscale set leaves out --accept-dns=true"
+              ++ refuses "a flag twice" (realized "desk" {
+                services.tailscale.extraSetFlags = lib.mkAfter [ "--hostname=other" ];
+              }) "tailscale set gives --hostname more than once"
+              ++ refuses "settings left to the last login" (realized "desk" {
+                systemd.services.tailscaled-set.enable = false;
+              }) "tailscaled-set.service is off"
+              ++ refuses "no kernel tunnel" (realized "desk" {
+                services.tailscale.interfaceName = "userspace-networking";
+              }) "without a kernel tunnel"
+              ++ refuses "a daemon flag" (realized "desk" {
+                services.tailscale.extraDaemonFlags = [ "--socks5-server=localhost:1080" ];
+              }) "tailscaled takes --socks5-server"
+              ++ refuses "a daemon variable" (realized "desk" {
+                systemd.services.tailscaled.environment.TS_DEBUG_MTU = "1350";
+              }) "tailscaled runs with TS_DEBUG_MTU"
+              ++ refuses "forwarding" (realized "desk" {
+                services.tailscale.useRoutingFeatures = "both";
+              }) "forwards for the tailnet"
+              ++ refuses "a peer relay" (realized "desk" {
+                services.tailscale.relayServerPort = 40000;
+              }) "relays for other nodes"
+              ++ refuses "another control server" (realized "desk" {
+                services.tailscale.authKeyParameters.baseURL = "https://control.example.org";
+              }) "joins a control server at https://control.example.org"
+              ++ refuses "an ephemeral key" (realized "desk" {
+                services.tailscale.authKeyParameters.ephemeral = true;
+              }) "ephemeral node"
+              ++ refuses "a certificate without a route" (realized "desk" {
+                services.tailscale.permitCertUid = "caddy";
+              }) "no route on desk has its MagicDNS name"
+              ++ refuses "a route without its certificate" (eval certified "edge" "nixos" {
+                services.tailscale = {
+                  enable = true;
+                  authKeyFile = "/var/lib/tailscale/join-key";
+                  extraUpFlags = edge.services.tailscale.extraUpFlags;
+                  extraSetFlags = edge.services.tailscale.extraSetFlags;
+                };
+                networking.hosts = edge.networking.hosts;
+              }) "permitCertUid is unset"
+              ++ refuses "another unit's command" (realized "desk" {
+                systemd.services.exit.script = "tailscale set --advertise-exit-node";
+              }) "exit.service runs a tailscale command"
+              ++ refuses "a command in ExecStart" (realized "desk" {
+                systemd.services.exit.serviceConfig.ExecStart = [ "/bin/tailscale up --exit-node=100.64.0.9" ];
+              }) "exit.service runs a tailscale command"
+              ++ refuses "names left to MagicDNS" (realized "edge" {
+                networking.hosts = lib.mkForce { };
+              }) "/etc/hosts doesn't give core at 100.64.0.2"
+              ++ expect "the laptop's failures" (failed (eval example "laptop" "darwin" laptop)) [ ]
+              ++ refuses "the laptop without its client" (eval example "laptop" "darwin"
+                { }
+              ) "nix-darwin's tailscaled is off"
+              ++ refuses "the daemon beside the app" (eval (lib.recursiveUpdate example {
+                hosts.laptop.tailscale.app = true;
+              }) "laptop" "darwin" laptop) "beside the Tailscale app"
+              ++ refuses "the laptop's resolvers" (eval example "laptop" "darwin" {
+                imports = [ laptop ];
+                services.tailscale.overrideLocalDns = true;
+              }) "overrideLocalDns"
+              ++ refuses "a Mac that joins with a key" (eval (lib.recursiveUpdate example {
+                hosts.laptop.tailscale.joins = "key";
+              }) "laptop" "darwin" laptop) "nothing on a Mac uses one";
+          in
+          pkgs.runCommand "realizer-tailscale" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
               printf '%s\n' "$problems" >&2
               exit 1

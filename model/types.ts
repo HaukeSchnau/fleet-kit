@@ -213,6 +213,34 @@ export interface Secrets<H extends string = string> {
   copies: string
 }
 
+/**
+ * How a host joins the network Tailscale provisions (the one called tailnet), and what it asks for there.
+ * A host with tags belongs to them; one without is a person's device, signed in as its owner.
+ */
+export interface HostTailscale {
+  /** Tags it joins with, such as "tag:server"; the tailnet's owners own them. */
+  tags?: string[]
+  /** The login an untagged host is signed in as, one of the tailnet's owners. */
+  owner?: string
+  /** Its MagicDNS name, when it isn't the host's name. */
+  name?: string
+  /** It takes the tailnet's DNS settings, MagicDNS among them (--accept-dns). Defaults to true. */
+  acceptDns?: boolean
+  /** It routes to the subnets other nodes advertise (--accept-routes). Defaults to false. */
+  acceptRoutes?: boolean
+  /**
+   * It runs Tailscale's app, which someone installs by hand, instead of the client its system's
+   * configuration runs (NixOS's or nix-darwin's tailscaled). Only a Mac has the app.
+   */
+  app?: boolean
+  /**
+   * The device's ID, for a host someone signed in by hand: the tailnet's policy stack gives it its tags
+   * and turns its key expiry off. Without it, a tagged host joins with a single-use key its install mints,
+   * which carries its tags.
+   */
+  deviceId?: string
+}
+
 export interface Host<N extends string = string> {
   platform: Platform
   system: System
@@ -228,6 +256,8 @@ export interface Host<N extends string = string> {
   domain?: string
   resources: { cpu?: number; memory?: Size; disk?: Size; reserve?: Size }
   networks: Partial<Record<N, HostNetwork>>
+  /** How it joins the tailnet; every host on a network Tailscale provisions declares it. */
+  tailscale?: HostTailscale
   ssh?: HostSsh
   /** Accounts that log in over SSH, besides the ones its services declare. */
   logins?: Record<string, Login>
@@ -252,7 +282,20 @@ export interface Network {
   kind: "internet" | "overlay" | "lan"
   /** External that provides it, for an overlay. */
   provisionedBy?: string
+  /** For the overlay called tailnet, when Tailscale provisions it: what its policy follows from. */
+  tailscale?: Tailnet
   manual?: Manual[]
+}
+
+/**
+ * A tailnet, and what the fleet's part of its policy follows from: its tagOwners, and its tests, one
+ * for each connection the fleet relies on over it, which Tailscale runs whenever the policy changes.
+ */
+export interface Tailnet {
+  /** Its MagicDNS suffix, such as "example.ts.net"; a host's MagicDNS name is `<name>.<domain>`. */
+  domain: string
+  /** Logins that own the hosts' tags, and whose own devices reach every route on the tailnet. */
+  owners: string[]
 }
 
 export interface External {

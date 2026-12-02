@@ -5,6 +5,8 @@ const logins = { alex: { purpose: "Alex and their agents", keys: ["alex"], dials
 // Every host substitutes from the package set's cache, then desk's, and trusts Alex, as whom builds log in.
 const nix = { substituters: ["upstream", "builds"], trustedUsers: ["root", "alex"] }
 const x86 = ["nixos-test", "benchmark", "big-parallel", "kvm"]
+// The servers join the tailnet with a key their install mints, which carries their tag.
+const server = { tags: ["tag:server"] }
 
 // A made-up fleet: two rented servers, a desktop at home that sleeps, and a laptop.
 const all = hosts({
@@ -24,6 +26,8 @@ const all = hosts({
     },
     resources: { cpu: 4, memory: "8G", reserve: "1G" },
     networks: { internet: { publicIngress: true }, tailnet: { address: "100.64.0.1" } },
+    // Public resolvers answer for it, so it finds the others' names in /etc/hosts.
+    tailscale: { ...server, acceptDns: false },
     budgets: { ci: { memory: "3G", each: "1G" } },
     state: { "ssh-host-keys": { path: "/etc/ssh", backup: "daily" } },
     // Its backup's repository password.
@@ -40,6 +44,7 @@ const all = hosts({
     nix: { ...nix, features: [...x86, "gccarch-armv8-a"], gc: { keep: "3d" } },
     resources: { cpu: 4, memory: "8G", reserve: "1G" },
     networks: { internet: {}, tailnet: { address: "100.64.0.2" } },
+    tailscale: server,
     budgets: { builds: { memory: "4G", swap: "2G" } },
     // The forge's own probes come with it (services/forge).
     health: { units: ["sshd.service"] },
@@ -58,6 +63,7 @@ const all = hosts({
     nix: { ...nix, cores: 8, minFree: "10G", maxFree: "20G", features: x86, gc: { keep: "3d" } },
     resources: { cpu: 16, memory: "32G", reserve: "2G" },
     networks: { "home-lan": { address: "192.168.1.10" }, tailnet: { address: "100.64.0.3" } },
+    tailscale: { ...server, acceptRoutes: true },
     budgets: { agents: { memory: "16G", each: "4G" }, ci: { memory: "6G", each: "2G" }, builds: { memory: "8G", high: "none" } },
     // CI and builds rarely peak together, so they share one ceiling.
     batch: { memory: "10G", high: "none", classes: ["ci", "builds"] },
@@ -71,6 +77,8 @@ const all = hosts({
     nix: { ...nix, builders: [{ host: "core", systems: ["aarch64-linux"], maxJobs: 2, speedFactor: 2, user: "alex", key: "alex" }] },
     resources: { memory: "16G" },
     networks: { tailnet: { address: "100.64.0.4" } },
+    // Alex's own laptop, signed in as them.
+    tailscale: { owner: "alex@example.net" },
   },
 })
 

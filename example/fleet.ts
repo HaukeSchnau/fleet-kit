@@ -6,7 +6,8 @@ export default {
   identities: ["Alex Example", "alex"],
   networks: {
     internet: { kind: "internet" },
-    tailnet: { kind: "overlay", provisionedBy: "vpn" },
+    // Alex owns the servers' tag, and their own devices reach every route on it.
+    tailnet: { kind: "overlay", provisionedBy: "vpn", tailscale: { domain: "example-tailnet.ts.net", owners: ["alex@example.net"] } },
     "home-lan": { kind: "lan" },
   },
   externals: {

@@ -20,6 +20,8 @@ export interface ResolvedFleet {
   caches: Record<string, ResolvedCache>
   /** Where the secrets live and who may decrypt them; absent when the fleet declares none. */
   secrets?: ResolvedSecrets
+  /** The tailnet's policy as far as it follows from the fleet; absent when Tailscale provisions no network. */
+  tailnet?: ResolvedTailnet
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>
@@ -34,6 +36,8 @@ export interface ResolvedHost {
   domain?: string
   networks: Record<string, { address?: string; address6?: string; publicIngress: boolean }>
   ssh: ResolvedSsh
+  /** How it joins the tailnet; absent on a host that isn't on it. */
+  tailscale?: ResolvedTailscale
   /** How its Nix gets and builds things; absent on a host that declares none. */
   nix?: ResolvedNix
   cpu?: number
@@ -63,6 +67,54 @@ export interface ResolvedHost {
     /** URLs that must answer 2xx. */
     http: { instance: string; url: string }[]
   }
+}
+
+/** How a host joins the tailnet. */
+export interface ResolvedTailscale {
+  /** Its MagicDNS name, and that name below the tailnet's domain. */
+  name: string
+  fqdn: string
+  /** Tags it joins with; none for a person's device. */
+  tags: string[]
+  /** The login an untagged host is signed in as. */
+  owner?: string
+  acceptDns: boolean
+  acceptRoutes: boolean
+  /** It runs Tailscale's app instead of the client its system's configuration runs. */
+  app: boolean
+  /** "key": a single-use key its install mints carries its tags; "hand": someone signed it in, and the policy's stack sets its tags. */
+  joins: "key" | "hand"
+  /** The device's ID, for a host signed in by hand. */
+  deviceId?: string
+  /** A route on the host has its MagicDNS name, so its Caddy fetches the name's certificate from tailscaled. */
+  certificate: boolean
+}
+
+/** The tailnet's policy, as far as it follows from the fleet. */
+export interface ResolvedTailnet {
+  /** The network Tailscale provisions. */
+  network: string
+  /** Its MagicDNS suffix. */
+  domain: string
+  owners: string[]
+  /** tagOwners: every tag a host joins with, owned by the owners. */
+  tagOwners: Record<string, string[]>
+  /** Hosts signed in by hand that have tags, which the policy's stack sets with their key expiry off. */
+  devices: { host: string; id: string; tags: string[] }[]
+  /**
+   * The connections the fleet relies on over the tailnet, as the policy's tests: from a host's Tailscale
+   * address, or an owner's devices, to the addresses and ports that must accept them.
+   */
+  tests: TailnetTest[]
+}
+
+export interface TailnetTest {
+  /** A host's Tailscale address, or an owner's login. */
+  src: string
+  /** The host `src` is, or absent for an owner's devices. */
+  host?: string
+  proto: "tcp" | "udp"
+  accept: { host: string; address: string; port: number; why: string[] }[]
 }
 
 export interface ResolvedSecrets {

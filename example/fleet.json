@@ -862,7 +862,19 @@
           "path": "/var/lib/postgresql"
         }
       ],
-      "system": "aarch64-linux"
+      "system": "aarch64-linux",
+      "tailscale": {
+        "acceptDns": true,
+        "acceptRoutes": false,
+        "app": false,
+        "certificate": false,
+        "fqdn": "core.example-tailnet.ts.net",
+        "joins": "key",
+        "name": "core",
+        "tags": [
+          "tag:server"
+        ]
+      }
     },
     "desk": {
       "backup": {
@@ -1112,7 +1124,19 @@
         "port": 22
       },
       "state": [],
-      "system": "x86_64-linux"
+      "system": "x86_64-linux",
+      "tailscale": {
+        "acceptDns": true,
+        "acceptRoutes": true,
+        "app": false,
+        "certificate": false,
+        "fqdn": "desk.example-tailnet.ts.net",
+        "joins": "key",
+        "name": "desk",
+        "tags": [
+          "tag:server"
+        ]
+      }
     },
     "edge": {
       "backup": {
@@ -1364,7 +1388,19 @@
           "path": "/etc/ssh"
         }
       ],
-      "system": "aarch64-linux"
+      "system": "aarch64-linux",
+      "tailscale": {
+        "acceptDns": false,
+        "acceptRoutes": false,
+        "app": false,
+        "certificate": false,
+        "fqdn": "edge.example-tailnet.ts.net",
+        "joins": "key",
+        "name": "edge",
+        "tags": [
+          "tag:server"
+        ]
+      }
     },
     "laptop": {
       "backup": {
@@ -1531,7 +1567,18 @@
         "port": 22
       },
       "state": [],
-      "system": "aarch64-darwin"
+      "system": "aarch64-darwin",
+      "tailscale": {
+        "acceptDns": true,
+        "acceptRoutes": false,
+        "app": false,
+        "certificate": false,
+        "fqdn": "laptop.example-tailnet.ts.net",
+        "joins": "hand",
+        "name": "laptop",
+        "owner": "alex@example.net",
+        "tags": []
+      }
     }
   },
   "identities": [
@@ -1825,6 +1872,257 @@
         "purpose": "Alex's own age key, which decrypts every secret and makes the hosts' copies"
       }
     }
+  },
+  "tailnet": {
+    "devices": [],
+    "domain": "example-tailnet.ts.net",
+    "network": "tailnet",
+    "owners": [
+      "alex@example.net"
+    ],
+    "tagOwners": {
+      "tag:server": [
+        "alex@example.net"
+      ]
+    },
+    "tests": [
+      {
+        "accept": [
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 22,
+            "why": [
+              "SSH as alex"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "substitutes from builds"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 2222,
+            "why": [
+              "SSH as alex"
+            ]
+          },
+          {
+            "address": "100.64.0.4",
+            "host": "laptop",
+            "port": 22,
+            "why": [
+              "SSH as alex"
+            ]
+          }
+        ],
+        "host": "core",
+        "proto": "tcp",
+        "src": "100.64.0.2"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 22,
+            "why": [
+              "SSH as alex",
+              "agents uses forge@core's ssh",
+              "ci-agent uses forge@core's ssh",
+              "rebuilds from forge@core's ssh"
+            ]
+          },
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "agents uses git.core.example.net",
+              "ci-agent uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "agents uses ci.example.net",
+              "ci-agent uses ci.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 2222,
+            "why": [
+              "SSH as alex"
+            ]
+          },
+          {
+            "address": "100.64.0.4",
+            "host": "laptop",
+            "port": 22,
+            "why": [
+              "SSH as alex"
+            ]
+          }
+        ],
+        "host": "desk",
+        "proto": "tcp",
+        "src": "100.64.0.3"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 22,
+            "why": [
+              "SSH as alex",
+              "ci uses forge@core's ssh",
+              "ci-agent uses forge@core's ssh",
+              "rebuilds from forge@core's ssh"
+            ]
+          },
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "ci uses git.core.example.net",
+              "ci-agent uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 22,
+            "why": [
+              "Nix builds for x86_64-linux",
+              "SSH as alex",
+              "SSH as cache-push"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "ci-agent uses cache.desk.example.net",
+              "substitutes from builds"
+            ]
+          },
+          {
+            "address": "100.64.0.4",
+            "host": "laptop",
+            "port": 22,
+            "why": [
+              "SSH as alex"
+            ]
+          }
+        ],
+        "host": "edge",
+        "proto": "tcp",
+        "src": "100.64.0.1"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 22,
+            "why": [
+              "Nix builds for aarch64-linux",
+              "SSH as alex",
+              "agents uses forge@core's ssh",
+              "rebuilds from forge@core's ssh"
+            ]
+          },
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "agents uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 22,
+            "why": [
+              "SSH as alex"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "substitutes from builds"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "agents uses ci.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 2222,
+            "why": [
+              "SSH as alex"
+            ]
+          }
+        ],
+        "host": "laptop",
+        "proto": "tcp",
+        "src": "100.64.0.4"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "cache.desk.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "ci.example.net"
+            ]
+          }
+        ],
+        "proto": "tcp",
+        "src": "alex@example.net"
+      }
+    ]
   },
   "version": 1,
   "zone": "example.net"

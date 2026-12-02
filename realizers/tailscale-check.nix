@@ -1,15 +1,15 @@
 # Refuses a host whose Tailscale differs from its share of fleet.json while it evaluates.
 #
 # On NixOS: the client is on exactly when the host is on the tailnet, with a kernel tunnel and the units
-# that join it and apply its settings; the tags its join asks for, its MagicDNS name and whether it takes
-# the tailnet's DNS and routes are the model's, at login and at every start (`tailscale set`); it has a
-# key to join with exactly when the model says it joins with one;
+# that join it and apply its settings; the tags its join asks for and the coordination server it joins,
+# its MagicDNS name and whether it takes the tailnet's DNS and routes are the model's, at login and at
+# every start (`tailscale set`); it has a key to join with exactly when the model says it joins with one;
 # Caddy may fetch tailscaled's certificates exactly when a route has the host's MagicDNS name; and a host
 # without the tailnet's DNS finds the others' names in /etc/hosts. It refuses what the model doesn't
-# describe: other flags (advertised routes, an exit node, Tailscale SSH, an operator, another control
-# server), daemon flags or variables, a peer relay, forwarding, an ephemeral key or one for another control
-# server, and another unit that runs `tailscale up`, `set` or another command that changes the node, as
-# far as its unit's text shows.
+# describe: other flags (advertised routes, an exit node, Tailscale SSH, an operator), daemon flags or
+# variables, a peer relay, forwarding, an ephemeral key or one for another coordination server, and
+# another unit that runs `tailscale up`, `set` or another command that changes the node, as far as its
+# unit's text shows.
 #
 # On a Mac, which someone signs in by hand: nix-darwin's tailscaled exactly on a host on the tailnet that
 # doesn't run Tailscale's app instead, and no override of the Mac's resolvers. Its tags and settings live in
@@ -23,6 +23,7 @@
 let
   inherit (config.fleetModel) host;
   model = config.fleetModel.self.tailscale or null;
+  control = config.fleetModel.resolved.tailnet.controlUrl or null;
   ts = config.services.tailscale;
   nixos = options.services.tailscale ? extraUpFlags;
   # A flag as `tailscale up` and `tailscale set` take it: --name=value, or --name alone for true.
@@ -158,7 +159,13 @@ let
             "tailscaled runs without a kernel tunnel (userspace-networking), so the tailnet doesn't reach ${host}'s services"
         ++ lib.optionals joinsWithKey (
           compare "tailscale up" ts.extraUpFlags (
-            settings // { advertise-tags = tagList (lib.concatStringsSep "," model.tags); }
+            settings
+            // (
+              if control == null then
+                { advertise-tags = tagList (lib.concatStringsSep "," model.tags); }
+              else
+                { login-server = control; }
+            )
           )
         )
         ++ compare "tailscale set" ts.extraSetFlags settings

@@ -1,5 +1,6 @@
 # Realizes how a NixOS host joins the tailnet from its share of fleet.json: the tags it asks for when it
-# joins with a key, its MagicDNS name, and whether it takes the tailnet's DNS and routes, which
+# joins with a key, or the Headscale it joins instead of Tailscale, which takes the tags from the key
+# alone; its MagicDNS name, and whether it takes the tailnet's DNS and routes, which
 # `tailscale set` applies again at every start; its Caddy's access to tailscaled's certificate for the
 # host's MagicDNS name, when a route has that name; and on a host that doesn't take the tailnet's DNS,
 # the other hosts' names at their Tailscale addresses in /etc/hosts. The key it joins with, and where it
@@ -12,6 +13,7 @@ let
   inherit (lib) mkOption types;
   cfg = config.fleetModel.tailscale;
   model = config.fleetModel.self.tailscale or null;
+  control = config.fleetModel.resolved.tailnet.controlUrl or null;
   settings = [
     "--hostname=${model.name}"
     "--accept-dns=${lib.boolToString model.acceptDns}"
@@ -33,9 +35,13 @@ in
   config = lib.mkIf (cfg.realize && model != null) {
     services.tailscale = {
       enable = true;
-      # Tags apply only when the host logs in; `tailscale set` takes the rest again at every start.
+      # Tags and the coordination server apply only when the host logs in; `tailscale set` takes the
+      # rest again at every start.
       extraUpFlags =
-        lib.optional (model.tags != [ ]) "--advertise-tags=${lib.concatStringsSep "," model.tags}"
+        lib.optional (
+          model.tags != [ ] && control == null
+        ) "--advertise-tags=${lib.concatStringsSep "," model.tags}"
+        ++ lib.optional (control != null) "--login-server=${control}"
         ++ settings;
       extraSetFlags = settings;
       permitCertUid = lib.mkIf model.certificate config.services.caddy.user;

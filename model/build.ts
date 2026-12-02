@@ -656,6 +656,8 @@ function resolveTailnet(
     return undefined
   }
   if (!t.owners.length) find("tailscale", "error", "net:tailnet", "no one owns the tailnet's tags", "owners")
+  if (t.controlUrl !== undefined && !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(t.controlUrl))
+    find("tailscale", "error", "net:tailnet", `${t.controlUrl} isn't a coordination server's URL: https://, a name, and a port if it isn't 443`, "controlUrl")
   const names = new Map<string, string>()
   for (const [name, h] of Object.entries(input.hosts).sort(byId)) {
     const subject = `host:${name}`
@@ -764,7 +766,7 @@ function resolveTailnet(
 
   const tags = [...new Set(Object.values(hosts).flatMap((h) => h.tailscale?.tags ?? []))].sort()
   return {
-    network: "tailnet", domain: t.domain, owners: [...t.owners],
+    network: "tailnet", domain: t.domain, owners: [...t.owners], ...(t.controlUrl !== undefined && { controlUrl: t.controlUrl }),
     tagOwners: Object.fromEntries(tags.map((tag) => [tag, [...t.owners]])),
     devices: Object.entries(hosts).sort(byId).flatMap(([host, h]) =>
       h.tailscale?.deviceId !== undefined && h.tailscale.tags.length ? [{ host, id: h.tailscale.deviceId, tags: h.tailscale.tags }] : []),

@@ -1757,6 +1757,43 @@
               ++ refuses "another control server" (realized "desk" {
                 services.tailscale.authKeyParameters.baseURL = "https://control.example.org";
               }) "joins a control server at https://control.example.org"
+              ++ refuses "a coordination server the model doesn't name" (realized "desk" {
+                services.tailscale.extraUpFlags = [ "--login-server=https://control.example.org" ];
+              }) "tailscale up takes --login-server"
+              ++ (
+                let
+                  controlled = lib.recursiveUpdate example {
+                    tailnet.controlUrl = "https://control.example.org";
+                  };
+                  desk = eval controlled "desk" "nixos" {
+                    fleetModel.tailscale.realize = true;
+                    services.tailscale.authKeyFile = "/var/lib/tailscale/join-key";
+                  };
+                in
+                expect "a coordination server's failures" (failed desk) [ ]
+                ++ expect "the join with a coordination server" desk.services.tailscale.extraUpFlags [
+                  "--login-server=https://control.example.org"
+                  "--hostname=desk"
+                  "--accept-dns=true"
+                  "--accept-routes=true"
+                ]
+                ++ refuses "another coordination server" (eval controlled "desk" "nixos" {
+                  fleetModel.tailscale.realize = true;
+                  services.tailscale = {
+                    authKeyFile = "/var/lib/tailscale/join-key";
+                    extraUpFlags = lib.mkForce (
+                      map (lib.replaceStrings [ "control" ] [ "other" ]) desk.services.tailscale.extraUpFlags
+                    );
+                  };
+                }) "--login-server=https://other.example.org; fleet.json says https://control.example.org"
+                ++ refuses "tags asked of a coordination server" (eval controlled "desk" "nixos" {
+                  fleetModel.tailscale.realize = true;
+                  services.tailscale = {
+                    authKeyFile = "/var/lib/tailscale/join-key";
+                    extraUpFlags = [ "--advertise-tags=tag:server" ];
+                  };
+                }) "tailscale up takes --advertise-tags"
+              )
               ++ refuses "an ephemeral key" (realized "desk" {
                 services.tailscale.authKeyParameters.ephemeral = true;
               }) "ephemeral node"

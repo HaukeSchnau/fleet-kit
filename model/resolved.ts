@@ -97,6 +97,8 @@ export interface ResolvedTailnet {
   /** Its MagicDNS suffix. */
   domain: string
   owners: string[]
+  /** Its coordination server, when it isn't Tailscale's. */
+  controlUrl?: string
   /** tagOwners: every tag a host joins with, owned by the owners. */
   tagOwners: Record<string, string[]>
   /** Hosts signed in by hand that have tags, which the policy's stack sets with their key expiry off. */

@@ -296,6 +296,13 @@ export interface Tailnet {
   domain: string
   /** Logins that own the hosts' tags, and whose own devices reach every route on the tailnet. */
   owners: string[]
+  /**
+   * The coordination server its hosts log in to (`tailscale up --login-server`), when it isn't
+   * Tailscale's: "https://<name>[:<port>]". It is a Headscale, which gives a host that joins with a key
+   * the key's tags and refuses a join that asks for tags too. The darwin realizer's activation still
+   * expects Tailscale's.
+   */
+  controlUrl?: string
 }
 
 export interface External {

@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 19, 2026-12-02
+
+- feat(model): a tailnet may name a Headscale as its coordination server
+
 ## Snapshot 18, 2026-12-02
 
 - fix(realizers): NixOS and nix-darwin run one sshd check, so Linux gets the Mac's rules

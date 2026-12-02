@@ -55,6 +55,8 @@ const findingCases: [string, FleetInput, string[]][] = [
     ["tailscale:web@a:b.t.ts.net"],
   ],
   ["a tailnet no one owns", fleet({}, {}, { domain: "t.ts.net", owners: [] }), ["tailscale:host:laptop:owner", "tailscale:net:tailnet:owners"]],
+  ["a coordination server", fleet({}, {}, { domain: "t.ts.net", owners: ["ann@example.net"], controlUrl: "https://control.example.net:8443" }), []],
+  ["a coordination server's URL that isn't one", fleet({}, {}, { domain: "t.ts.net", owners: ["ann@example.net"], controlUrl: "control.example.net" }), ["tailscale:net:tailnet:controlUrl"]],
   ["a fleet without a tailnet", { ...fleet(), networks: { tailnet: { kind: "overlay" }, lan: { kind: "lan" } } }, ["tailscale:host:a:tailscale", "tailscale:host:b:tailscale", "tailscale:host:laptop:tailscale"]],
   ["another network that says it is one", { ...fleet(), networks: { ...fleet().networks, lan: { kind: "lan", tailscale: { domain: "x", owners: [] } } } }, ["tailscale:net:lan:tailscale"]],
 ]
@@ -91,6 +93,12 @@ expect("the laptop's tailscale", resolved.hosts.laptop.tailscale, {
   name: "laptop", fqdn: "laptop.t.ts.net", tags: [], owner: "ann@example.net", acceptDns: true, acceptRoutes: false, app: false, joins: "hand", certificate: false,
 })
 expect("tagOwners", resolved.tailnet?.tagOwners, { "tag:server": ["ann@example.net"] })
+expect("Tailscale's coordination server", resolved.tailnet?.controlUrl, undefined)
+expect(
+  "another coordination server",
+  build(fleet({}, {}, { domain: "t.ts.net", owners: ["ann@example.net"], controlUrl: "https://control.example.net" })).tailnet?.controlUrl,
+  "https://control.example.net",
+)
 // a uses web over its tailnet routes and endpoints, not the public route or the local endpoint; its
 // builds go to b's LAN address, off the tailnet. The laptop's key logs in on b; Ann reaches b's routes.
 const brief = resolved.tailnet?.tests.map((t) => ({ src: t.src, proto: t.proto, accept: t.accept.map((a) => `${a.host}:${a.port} ${a.why.join("; ")}`) }))

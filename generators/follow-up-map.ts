@@ -6,13 +6,21 @@ import { readFileSync, writeFileSync } from "node:fs"
 import type { ResolvedFleet } from "../model/index.ts"
 
 type Kind = "host" | "service" | "external" | "repo"
+/** The parts of fleet.json the map reads. A caller may pass only these, so that nothing else in the
+ * model changes the map's input. */
+type MapInput = {
+  hosts: Record<string, unknown>
+  instances: Record<string, Pick<ResolvedFleet["instances"][string], "service" | "host" | "uses">>
+  externals: Record<string, unknown>
+  repositories?: ResolvedFleet["repositories"]
+}
 
 const [input, out] = process.argv.slice(2)
 if (!input || !out) {
   console.error("usage: node generators/follow-up-map.ts <fleet.json> <out.json>")
   process.exit(2)
 }
-const fleet: ResolvedFleet = JSON.parse(readFileSync(input, "utf8"))
+const fleet: MapInput = JSON.parse(readFileSync(input, "utf8"))
 const node = (id: string, label: string, kind: Kind, parent?: string) => ({ id, label, kind, ...(parent && { parent }) })
 const map = {
   nodes: [

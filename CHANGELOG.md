@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 16, 2026-12-02
+
+- fix: the follow-up map takes only the parts of fleet.json it reads
+
 ## Snapshot 15, 2026-12-02
 
 - refactor: move what fleet uses from nix-infra-modules into fleet, and drop the input

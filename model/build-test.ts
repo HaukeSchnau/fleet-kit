@@ -95,6 +95,8 @@ const nixCases: [string, FleetInput, string[]][] = [
   ["a key the host doesn't hold", nixFleet(builder({ key: "kb" })), ["nix:host:a:builder:b:key", "nix:host:a:builder:b:user"]],
   ["an address that isn't the builder's", nixFleet(builder({ address: "10.9.9.9" })), ["nix:host:a:builder:b:address"]],
   ["the builder's LAN address", nixFleet(builder({ address: "10.0.0.2" })), []],
+  ["waiting no time for a builder", nixFleet(builder({ connectTimeout: 0 })), ["nix:host:a:builder:b:connectTimeout"]],
+  ["waiting part of a second for a builder", nixFleet(builder({ connectTimeout: 0.5 })), ["nix:host:a:builder:b:connectTimeout"]],
   ["publishing into a cache the fleet doesn't serve", nixFleet({ publishes: { cache: "up", key: sign(3) } }), ["nix:host:a:publishes"]],
   ["maxFree without minFree", nixFleet({ maxFree: "2G" }), ["nix:host:a:maxFree"]],
   ["maxFree below minFree", nixFleet({ minFree: "4G", maxFree: "2G" }), ["nix:host:a:maxFree"]],
@@ -109,9 +111,9 @@ for (const [name, input, expected] of nixCases) {
     failed++
   }
 }
-const nixed = build(nixFleet(builder({ address: "10.0.0.2" })))
+const nixed = build(nixFleet(builder({ address: "10.0.0.2", connectTimeout: 5 })))
 const nixWant = [
-  { host: "b", address: "10.0.0.2", port: 22, user: "ops", key: "ka", systems: ["x86_64-linux"], maxJobs: 1, speedFactor: 1, features: ["kvm"], publicHostKey: btoa(`${key(4)}\n`) },
+  { host: "b", address: "10.0.0.2", port: 22, user: "ops", key: "ka", systems: ["x86_64-linux"], maxJobs: 1, speedFactor: 1, features: ["kvm"], connectTimeout: 5, publicHostKey: btoa(`${key(4)}\n`) },
   { cache: "own", url: "https://own.example.net", key: sign(3) },
   [{ cache: "own", url: "https://own.example.net", publishers: [{ host: "a", key: sign(3) }] }],
   ["buildsOn host:a host:b", "publishesTo host:a cache@b"],

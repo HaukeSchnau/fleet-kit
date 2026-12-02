@@ -229,6 +229,8 @@ export interface ResolvedBuilder {
   features: string[]
   /** What the builder runs instead of nix-daemon. */
   program?: string
+  /** Seconds the client's SSH waits for the builder to answer. */
+  connectTimeout?: number
   /** The builder's host key and a newline in base64, as nix.buildMachines pins it. */
   publicHostKey?: string
 }

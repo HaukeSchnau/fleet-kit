@@ -462,6 +462,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       }
       const k = `builder:${what}`
       if (!(Number.isInteger(b.maxJobs) && b.maxJobs > 0)) find("nix", "error", subject, `${what} takes a positive number of builds at once`, `${k}:maxJobs`)
+      if (b.connectTimeout !== undefined && !(Number.isInteger(b.connectTimeout) && b.connectTimeout > 0))
+        find("nix", "error", subject, `${name} waits for ${what} a positive number of seconds`, `${k}:connectTimeout`)
       if (!b.systems.length) find("nix", "error", subject, `${what} builds no systems for ${name}`, `${k}:systems`)
       if (ref("references", subject, "key", b.key, keyNames) && !keys[b.key].heldOn.includes(name))
         find("nix", "error", subject, `${name} logs in to ${what} with ${b.key}, which it doesn't hold`, `${k}:key`)
@@ -469,6 +471,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       const common = {
         user: b.user, key: b.key, systems: b.systems, maxJobs: b.maxJobs, speedFactor: b.speedFactor ?? 1, features,
         ...(b.program !== undefined && { program: b.program }),
+        ...(b.connectTimeout !== undefined && { connectTimeout: b.connectTimeout }),
       }
       if (b.host === undefined) {
         find("nix", "error", subject, `${name} sends builds to ${b.address}, which isn't a fleet host, so nothing checks what it builds, who logs in there, or its host key`, k)

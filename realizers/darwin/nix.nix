@@ -1,8 +1,8 @@
 # Realizes how a Mac's Nix gets and builds things from its share of fleet.json, as ../nixos/nix.nix does on
 # NixOS: the caches it substitutes from and the keys it trusts, its trusted users, how many builds it runs
 # and with how many cores, its sandbox, the free space it keeps, its scheduled garbage collection, its
-# features, the machines it sends builds to and the key it signs builds with for the cache it publishes
-# into. Nothing changes until `fleetModel.nix.realize` turns it on.
+# features, the machines it sends builds to and how long it waits for them to answer, and the key it
+# signs builds with for the cache it publishes into. Nothing changes until `fleetModel.nix.realize` turns it on.
 #
 # Either way ../nix-check.nix refuses a Mac whose Nix differs from the model while it evaluates. Where the
 # realizer runs, the system's build also asks Nix what the generated nix.conf and machines file amount to
@@ -18,6 +18,7 @@ let
   inherit (config.fleetModel) host;
   cfg = config.fleetModel.nix;
   model = config.fleetModel.self.nix;
+  waits = lib.filter (b: b ? connectTimeout) model.builders;
   expected = {
     inherit host;
     substituters = map (c: c.url) model.substituters;
@@ -90,6 +91,15 @@ in
 
     nix.distributedBuilds = model.builders != [ ];
     nix.buildMachines = map machine model.builders;
+
+    # The daemon's SSH, which runs as root, gives up on a builder with a timeout after that many seconds,
+    # and Nix builds the derivation elsewhere.
+    programs.ssh.extraConfig = lib.mkIf (waits != [ ]) (
+      lib.concatMapStrings (b: ''
+        Match localuser root host ${b.address}
+          ConnectTimeout ${toString b.connectTimeout}
+      '') waits
+    );
 
     nix.gc = lib.mkIf (model ? gc) {
       automatic = true;

@@ -144,6 +144,12 @@ export interface Builder<H extends string = string> {
   key: string
   /** What the builder runs instead of nix-daemon, such as a wrapper that admits each build: a path there. */
   program?: string
+  /**
+   * Seconds the client waits for the builder to answer before it builds elsewhere, for a builder that may
+   * be asleep or away where the client's connection doesn't wake it. Without it the system's TCP timeout
+   * holds each build that tries the builder, 75 s on macOS.
+   */
+  connectTimeout?: number
 }
 
 /** How a host's Nix gets and builds things. */

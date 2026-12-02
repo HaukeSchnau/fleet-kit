@@ -905,6 +905,10 @@
                 };
                 nix.gc.automatic = mkOption { default = false; };
                 nix.gc.options = mkOption { default = ""; };
+                programs.ssh.extraConfig = mkOption {
+                  type = types.lines;
+                  default = "";
+                };
                 assertions = mkOption { type = types.listOf types.attrs; };
                 system.checks = mkOption { default = [ ]; };
                 system.systemBuilderArgs = mkOption {
@@ -1146,7 +1150,46 @@
               )
               ++ refuses "a realized laptop without its builder's key file" (eval "laptop" "darwin" {
                 fleetModel.nix.realize = true;
-              }) "set fleetModel.nix.keyFiles.alex";
+              }) "set fleetModel.nix.keyFiles.alex"
+              # A builder with a timeout: the daemon's SSH, as root, gives up on it after that many seconds.
+              # Without one, the realizer writes no SSH settings.
+              ++ (
+                let
+                  waiting =
+                    host:
+                    lib.mkForce (
+                      lib.recursiveUpdate example {
+                        hosts.${host}.nix.builders = map (
+                          b: b // { connectTimeout = 5; }
+                        ) example.hosts.${host}.nix.builders;
+                      }
+                    );
+                  edgeWaits = realized "edge" {
+                    imports = [ (publishing "https://cache.desk.example.net") ];
+                    fleetModel.resolved = waiting "edge";
+                  };
+                  laptopWaits = eval "laptop" "darwin" {
+                    nix.settings.trusted-users = [ "root" ];
+                    fleetModel = {
+                      nix = {
+                        realize = true;
+                        keyFiles.alex = "/etc/nix/builder_ed25519";
+                      };
+                      resolved = waiting "laptop";
+                    };
+                  };
+                in
+                expect "edge's SSH settings" edge.programs.ssh.extraConfig ""
+                ++ expect "edge's failures with a timeout" (failed edgeWaits) [ ]
+                ++ expect "edge's SSH settings with a timeout" edgeWaits.programs.ssh.extraConfig ''
+                  Match localuser root host 100.64.0.3
+                    ConnectTimeout 5
+                ''
+                ++ expect "the realized laptop's SSH settings with a timeout" laptopWaits.programs.ssh.extraConfig ''
+                  Match localuser root host 100.64.0.2
+                    ConnectTimeout 5
+                ''
+              );
           in
           pkgs.runCommand "realizer-nix" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then

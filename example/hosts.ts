@@ -60,7 +60,8 @@ const all = hosts({
     domain: "desk.example.net",
     ssh: { hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov", forwardAgent: true },
     logins,
-    nix: { ...nix, cores: 8, minFree: "10G", maxFree: "20G", features: x86, gc: { keep: "3d" } },
+    // Its VM tests lock their guests' memory, so a busy desk swaps other builds instead.
+    nix: { ...nix, cores: 8, minFree: "10G", maxFree: "20G", features: x86, gc: { keep: "3d" }, lockMemory: true },
     resources: { cpu: 16, memory: "32G", reserve: "2G" },
     networks: { "home-lan": { address: "192.168.1.10" }, tailnet: { address: "100.64.0.3" } },
     tailscale: { ...server, acceptRoutes: true },

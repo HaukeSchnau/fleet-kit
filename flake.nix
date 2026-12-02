@@ -909,6 +909,21 @@
                   type = types.lines;
                   default = "";
                 };
+                systemd.services = mkOption {
+                  type = types.attrsOf (
+                    types.submodule {
+                      options.serviceConfig = mkOption {
+                        type = types.attrsOf types.anything;
+                        default = { };
+                      };
+                    }
+                  );
+                  default = { };
+                };
+                fleetModel.slices = mkOption {
+                  type = types.attrsOf types.attrs;
+                  default = { };
+                };
                 assertions = mkOption { type = types.listOf types.attrs; };
                 system.checks = mkOption { default = [ ]; };
                 system.systemBuilderArgs = mkOption {
@@ -969,7 +984,12 @@
               };
             };
             builds = (lib.head example.hosts.edge.nix.builders);
-            desk = realized "desk" { };
+            # Its daemon runs in its builds class, as a host's own modules put it there.
+            inBuilds = {
+              fleetModel.slices.builds.unit = "fleet-batch-builds";
+              systemd.services.nix-daemon.serviceConfig.Slice = "fleet-batch-builds.slice";
+            };
+            desk = realized "desk" inBuilds;
             edge = realized "edge" (publishing "https://cache.desk.example.net");
             # The laptop's own modules, as the model describes them.
             laptop =
@@ -1036,6 +1056,10 @@
                     min-free = 10737418240;
                     max-free = 21474836480;
                   }
+              ++ expect "desk's lock limit" (desk.systemd.services.nix-daemon.serviceConfig.LimitMEMLOCK or null
+              ) "infinity"
+              ++ expect "edge's lock limit" (edge.systemd.services.nix-daemon.serviceConfig.LimitMEMLOCK or null
+              ) null
               ++ expect "desk's collection" desk.nix.gc {
                 automatic = true;
                 options = "--delete-older-than 3d";
@@ -1100,6 +1124,29 @@
                 imports = [ (publishing "https://cache.desk.example.net") ];
                 nix.settings.secret-key-files = [ "/run/rogue" ];
               }) "signs its builds with"
+              ++ refuses "desk's builds left at the kernel's lock limit" (eval "desk" "nixos" {
+                imports = [
+                  nixos
+                  inBuilds
+                ];
+                nix.settings.substituters = urls "desk";
+              }) "lets builds lock 8 MiB"
+              ++ expect "desk's failures with its daemon's slice as a list" (failed (
+                realized "desk" {
+                  fleetModel.slices.builds.unit = "fleet-batch-builds";
+                  systemd.services.nix-daemon.serviceConfig.Slice = [
+                    ""
+                    "fleet-batch-builds.slice"
+                  ];
+                }
+              )) [ ]
+              ++ refuses "desk's daemon outside its builds class" (realized "desk" {
+                fleetModel.slices.builds.unit = "fleet-batch-builds";
+              }) "nix-daemon runs in system.slice, not in fleet-batch-builds.slice"
+              ++ refuses "edge's builds locking memory" (realized "edge" {
+                imports = [ (publishing "https://cache.desk.example.net") ];
+                systemd.services.nix-daemon.serviceConfig.LimitMEMLOCK = "infinity";
+              }) "lets builds lock LimitMEMLOCK=infinity"
               ++ refuses "desk with another builder" (realized "desk" {
                 nix.buildMachines = [
                   {
@@ -1185,10 +1232,12 @@
                   Match localuser root host 100.64.0.3
                     ConnectTimeout 5
                 ''
-                ++ expect "the realized laptop's SSH settings with a timeout" laptopWaits.programs.ssh.extraConfig ''
-                  Match localuser root host 100.64.0.2
-                    ConnectTimeout 5
-                ''
+                ++
+                  expect "the realized laptop's SSH settings with a timeout" laptopWaits.programs.ssh.extraConfig
+                    ''
+                      Match localuser root host 100.64.0.2
+                        ConnectTimeout 5
+                    ''
               );
           in
           pkgs.runCommand "realizer-nix" { problems = lib.concatStringsSep "\n" problems; } ''

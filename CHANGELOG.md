@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 22, 2026-12-02
+
+- feat(nix): builds may lock memory where the model says, so VM tests keep theirs out of swap
+
 ## Snapshot 21, 2026-12-02
 
 - feat(secrets): every reader on the hosts decrypts with the host's SSH key, not Hauke's age key

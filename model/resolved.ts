@@ -197,6 +197,8 @@ export interface ResolvedNix {
   maxJobs: number | "auto"
   /** 0 is every core. */
   cores: number
+  /** Its builds may lock memory; absent when they get the kernel's default of 8 MiB. */
+  lockMemory?: true
   sandbox: boolean
   /** Bytes; absent when Nix doesn't collect garbage for space. */
   minFree?: number

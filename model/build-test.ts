@@ -1,7 +1,7 @@
 // node model/build-test.ts: the route, health, SSH and Nix checks' findings, probes, logins and builders on small fleets.
 // Exits 1 on a failure.
 import { build } from "./build.ts"
-import type { Builder, FleetInput, Host, HostNix, Service } from "./types.ts"
+import type { Builder, FleetInput, Host, HostNix, Service, Size } from "./types.ts"
 
 const linux: Host = { platform: "nixos", system: "x86_64-linux", power: "always-on", domain: "a.example.net", resources: {}, networks: {} }
 const mac: Host = { platform: "darwin", system: "aarch64-darwin", power: "roaming", resources: {}, networks: {} }
@@ -111,6 +111,28 @@ for (const [name, input, expected] of nixCases) {
     failed++
   }
 }
+// b lets its builds lock memory, which its builds class must bound.
+const locking = (builds: Size | undefined, b: Partial<Host> = {}): FleetInput => {
+  const input = nixFleet({}, { lockMemory: true })
+  return { ...input, hosts: { ...input.hosts, b: { ...input.hosts.b, ...(builds && { budgets: { builds: { memory: builds } } }), ...b } } }
+}
+const lockCases: [string, FleetInput, string[]][] = [
+  ["locked memory in a builds class", locking("6G"), []],
+  ["locked memory no builds class bounds", locking(undefined), ["nix:host:b:lockMemory"]],
+  ["locked memory on a Mac", locking("6G", { platform: "darwin", system: "aarch64-darwin" }), ["nix:host:b:lockMemory"]],
+]
+for (const [name, input, expected] of lockCases) {
+  const ids = build(input).findings.filter((f) => f.id.endsWith(":lockMemory")).map((f) => f.id)
+  if (JSON.stringify(ids) !== JSON.stringify(expected)) {
+    console.error(`${name}: found ${JSON.stringify(ids)}, expected ${JSON.stringify(expected)}`)
+    failed++
+  }
+}
+if (build(locking("6G")).hosts.b.nix!.lockMemory !== true || "lockMemory" in build(nixFleet()).hosts.b.nix!) {
+  console.error("b's lockMemory doesn't resolve, or a host without it gets it")
+  failed++
+}
+
 const nixed = build(nixFleet(builder({ address: "10.0.0.2", connectTimeout: 5 })))
 const nixWant = [
   { host: "b", address: "10.0.0.2", port: 22, user: "ops", key: "ka", systems: ["x86_64-linux"], maxJobs: 1, speedFactor: 1, features: ["kvm"], connectTimeout: 5, publicHostKey: btoa(`${key(4)}\n`) },
@@ -181,4 +203,4 @@ if (mine.length) {
 }
 
 if (failed) process.exit(1)
-console.log(`${cases.length + 2} health, ${routeCases.length + 1} route, ${sshCases.length + 1} SSH and ${nixCases.length + 1} Nix cases pass`)
+console.log(`${cases.length + 2} health, ${routeCases.length + 1} route, ${sshCases.length + 1} SSH and ${nixCases.length + lockCases.length + 2} Nix cases pass`)

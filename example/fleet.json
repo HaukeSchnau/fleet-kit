@@ -930,6 +930,7 @@
         "gc": {
           "keep": "3d"
         },
+        "lockMemory": true,
         "maxFree": 21474836480,
         "maxJobs": "auto",
         "minFree": 10737418240,

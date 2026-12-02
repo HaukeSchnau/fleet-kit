@@ -165,6 +165,13 @@ export interface HostNix<H extends string = string> {
   maxJobs?: number | "auto"
   /** Cores each build may use; 0, the default, is every core. */
   cores?: number
+  /**
+   * Its builds may lock memory, as a NixOS test's VMs do to keep theirs out of swap. Locked memory
+   * counts against the builds class, which bounds it but can't swap or reclaim it, so the class needs
+   * room for it beside the other builds. Without it, a build may lock the kernel's default of 8 MiB.
+   * NixOS only.
+   */
+  lockMemory?: boolean
   /** Builds run in Nix's sandbox. Defaults to true on NixOS and false on darwin. */
   sandbox?: boolean
   /** Below this much free space Nix collects garbage while it builds, until `maxFree` is free. Without it, it doesn't. */

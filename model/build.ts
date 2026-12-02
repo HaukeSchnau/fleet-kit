@@ -453,6 +453,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     if (n.maxFree !== undefined && n.minFree === undefined) find("nix", "error", subject, "maxFree does nothing without minFree, below which Nix starts collecting", "maxFree")
     else if (n.maxFree !== undefined && bytes(n.maxFree) < bytes(n.minFree!)) find("nix", "error", subject, `maxFree ${n.maxFree} is below minFree ${n.minFree}`, "maxFree")
     if (n.gc && !/^[1-9][0-9]*d$/.test(n.gc.keep)) find("nix", "error", subject, `gc.keep "${n.gc.keep}" is a number of days, such as "3d", as --delete-older-than takes it`, "gc")
+    if (n.lockMemory && h.platform !== "nixos") find("nix", "error", subject, `lockMemory is nix-daemon's LimitMEMLOCK, which only NixOS sets`, "lockMemory")
+    else if (n.lockMemory && !own.slices.builds) find("nix", "error", subject, `${name}'s builds may lock memory, but no builds class bounds it`, "lockMemory")
     const builders: ResolvedBuilder[] = []
     for (const b of n.builders ?? []) {
       const what = b.host ?? b.address
@@ -518,6 +520,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     }
     own.nix = {
       substituters, trustedUsers: n.trustedUsers, maxJobs: n.maxJobs ?? "auto", cores: n.cores ?? 0,
+      ...(n.lockMemory && { lockMemory: true as const }),
       sandbox: n.sandbox ?? h.platform === "nixos",
       ...(n.minFree !== undefined && { minFree: bytes(n.minFree) }), ...(n.maxFree !== undefined && { maxFree: bytes(n.maxFree) }),
       ...(n.gc && { gc: { keep: n.gc.keep } }), ...(n.features && { features: n.features }),

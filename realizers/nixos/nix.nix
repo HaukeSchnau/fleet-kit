@@ -1,12 +1,13 @@
 # Realizes how a host's Nix gets and builds things from its share of fleet.json: the caches it
 # substitutes from and the keys it trusts, its trusted users, how many builds it runs and with how many
-# cores, its sandbox, the free space it keeps, its scheduled garbage collection (the schedule stays the
-# host's own), its features, the machines it sends builds to and how long it waits for them to answer,
-# and the key it signs builds with for the cache it publishes into. Nothing changes until `fleetModel.nix.realize` turns it on.
+# cores, whether they may lock memory, its sandbox, the free space it keeps, its scheduled garbage
+# collection (the schedule stays the host's own), its features, the machines it sends builds to and how
+# long it waits for them to answer, and the key it signs builds with for the cache it publishes into.
+# Nothing changes until `fleetModel.nix.realize` turns it on.
 #
-# Either way, ../nix-check.nix refuses a host whose Nix differs from the model while it evaluates, and
-# ./nix-conf-check.py asks Nix what the generated nix.conf and machines file amount to while the system
-# builds, and fails it when that differs.
+# Either way, a host whose Nix differs from the model fails while it evaluates (../nix-check.nix, and this
+# module for whether builds may lock memory), and ./nix-conf-check.py asks Nix what the generated nix.conf
+# and machines file amount to while the system builds, and fails it when that differs.
 {
   config,
   lib,
@@ -46,6 +47,23 @@ let
         python3 ${./nix-conf-check.py} ${config.nix.package}/bin/nix ${config.system.build.etc}/etc "$expectedPath"
         touch $out
       '';
+  # Builds inherit the daemon's limits. Where builds may lock memory, they get no limit and the builds
+  # class's ceiling bounds what they lock. A limit counts every mapping a locking process makes, such as
+  # the stacks and malloc arenas QEMU reserves for its threads: a QEMU with 256 MiB of guest memory
+  # counted 745 MiB locked with 390 resident, so a limit near what the VMs use would fail their later
+  # allocations.
+  lockLimit = config.systemd.services.nix-daemon.serviceConfig.LimitMEMLOCK or null;
+  lockMemory = if model.lockMemory or false then "infinity" else null;
+  # systemd takes the last of several settings and ignores blank ones, as ./slices.nix reads them.
+  daemonSlice = lib.findFirst (slice: slice != "") "system.slice" (
+    lib.reverseList (lib.toList (config.systemd.services.nix-daemon.serviceConfig.Slice or [ ]))
+  );
+  # ./slices.nix makes it from the model's builds class.
+  buildsSlice =
+    let
+      unit = config.fleetModel.slices.builds.unit or null;
+    in
+    if unit == null then "no builds class" else "${unit}.slice";
   machine = b: {
     protocol = "ssh-ng";
     hostName =
@@ -70,7 +88,21 @@ in
   };
 
   config = lib.mkMerge [
-    { system.checks = lib.optional (config.fleetModel.self ? nix) nixConfCheck; }
+    {
+      system.checks = lib.optional (config.fleetModel.self ? nix) nixConfCheck;
+      assertions = lib.optionals (config.fleetModel.self ? nix) [
+        {
+          assertion = (if lockLimit == null then null else toString lockLimit) == lockMemory;
+          message = "fleet.json: ${host}'s Nix lets builds lock ${
+            if lockLimit == null then "8 MiB, the kernel's default" else "LimitMEMLOCK=${toString lockLimit}"
+          }; fleet.json says ${if lockMemory == null then "8 MiB" else "as much as their class holds"}";
+        }
+        {
+          assertion = lockMemory == null || daemonSlice == buildsSlice;
+          message = "fleet.json: ${host}'s builds may lock memory, which only their class bounds, but nix-daemon runs in ${daemonSlice}, not in ${buildsSlice}";
+        }
+      ];
+    }
     (lib.mkIf (cfg.realize && config.fleetModel.self ? nix) {
       assertions = map (b: {
         assertion = cfg.keyFiles ? ${b.key};
@@ -90,6 +122,10 @@ in
       // lib.optionalAttrs (model ? maxFree) { max-free = model.maxFree; }
       // lib.optionalAttrs (model ? features) { system-features = lib.mkForce model.features; }
       // lib.optionalAttrs (model ? publishes) { secret-key-files = [ cfg.signingKeyFile ]; };
+
+      systemd.services.nix-daemon.serviceConfig = lib.mkIf (lockMemory != null) {
+        LimitMEMLOCK = lockMemory;
+      };
 
       nix.distributedBuilds = model.builders != [ ];
       nix.buildMachines = map machine model.builders;

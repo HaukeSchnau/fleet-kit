@@ -1372,8 +1372,7 @@
               ];
             }
             ''
-              cp ${./realizers/nixos}/sshd-check*.py .
-              python3 sshd-check-test.py
+              python3 ${./realizers/nixos/sshd-check-test.py} ${./realizers/sshd-check.py}
               touch $out
             '';
 
@@ -1390,7 +1389,7 @@
             }
             ''
               cp ${./realizers/darwin}/*.py .
-              python3 sshd-check-test.py
+              python3 sshd-check-test.py ${./realizers/sshd-check.py}
               python3 tailscale-set-test.py
               touch $out
             '';

@@ -1,4 +1,6 @@
-"""sshd-check.py against configurations laid out as a Mac's, with the sshd on PATH. Exits 1 on a failure."""
+"""sshd-check.py against configurations laid out as a Mac's, with the sshd on PATH. Exits 1 on a failure.
+
+Usage: sshd-check-test.py <sshd-check.py>"""
 
 import importlib.util
 import json
@@ -8,8 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("sshd_check", os.path.join(HERE, "sshd-check.py"))
+spec = importlib.util.spec_from_file_location("sshd_check", sys.argv[1])
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
@@ -25,12 +26,15 @@ AllowUsers alex
 """
 EXPECTED = {
     "host": "laptop",
+    "port": 22,
+    "listens": False,
+    "followIncludes": True,
     "passwords": False,
     "homeKeys": False,
     "root": False,
-    "managed": MANAGED,
-    "managedUser": "nobody",
+    "managed": {"command": MANAGED, "user": "nobody"},
     "local": ["100.64.0.4"],
+    "others": [],
     "logins": [{"name": "alex", "command": None, "addrs": ["100.64.0.1", "fd00::1"], "keys": [ALEX]}],
 }
 
@@ -46,6 +50,10 @@ CASES = [
     ("macOS's settings", "", EXPECTED, written, 5),
     ("passwords back on in Match All", REALIZED + "Match All\n  PasswordAuthentication yes\n", EXPECTED, written, 1),
     ("keys in home directories", REALIZED.replace("AuthorizedKeysFile none\n", ""), EXPECTED, written, 1),
+    ("a home key file named none with spaces", REALIZED.replace("AuthorizedKeysFile none", 'AuthorizedKeysFile " NONE "'), EXPECTED, written, 1),
+    ("a home key file named only spaces", REALIZED.replace("AuthorizedKeysFile none", 'AuthorizedKeysFile "   "'), EXPECTED, written, 1),
+    ("a home key file named none and a form feed", REALIZED.replace("AuthorizedKeysFile none", 'AuthorizedKeysFile "none\fx"'), EXPECTED, written, 1),
+    ("a home key file named none and a carriage return", REALIZED.replace("AuthorizedKeysFile none", 'AuthorizedKeysFile "none\rx"'), EXPECTED, written, 1),
     ("keys in home directories, as declared", REALIZED.replace("AuthorizedKeysFile none\n", ""), {**EXPECTED, "homeKeys": True}, written, 0),
     ("only one key", REALIZED + "AuthenticationMethods publickey\n", EXPECTED, written, 0),
     ("only one key where passwords count", REALIZED.replace(" no\n", " yes\n", 2) + "AuthenticationMethods publickey\n",
@@ -92,6 +100,7 @@ TEXT_CASES = [
     ("an include it can't follow", REALIZED + 'Include "/tmp/a b.conf"\n', 1),
     ("an include it follows", REALIZED + "Include {extra}\n", 1),
     ("an include within a Match block", REALIZED + "Match Address 192.168.1.50\n  Include {plain}\n", 1),
+    ("a quoted key file name", REALIZED.replace("AuthorizedKeysFile none", 'AuthorizedKeysFile " NONE "'), 1),
 ]
 
 
@@ -129,13 +138,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for name, text, count in TEXT_CASES:
             config = layout(tmp, text.replace("{extra}", os.path.join(tmp, "extra.conf")).replace("{plain}", os.path.join(tmp, "plain.conf")).replace("{all}", os.path.join(tmp, "all.conf")))
-            found = check.unprobed("laptop", config, {"alex"})
+            found = check.unprobed("laptop", config, {"alex"}, True)
             if len(found) != count:
                 print(f"{name}: {len(found)} problems, expected {count}: {json.dumps(found)}", file=sys.stderr)
                 failed += 1
         for name, text, expected, keys_for, count in CASES:
             config = layout(tmp, text)
-            found = check.problems(expected, lambda *connection: check.ask(sshd, config, *connection), keys_for)
+            found = check.problems(expected, lambda *connection: check.ask(sshd, config, None, *connection), keys_for)
             if len(found) != count:
                 print(f"{name}: {len(found)} problems, expected {count}: {json.dumps(found)}", file=sys.stderr)
                 failed += 1
@@ -150,7 +159,7 @@ def main():
             print(f"run_command read {got}, expected alex's key alone", file=sys.stderr)
             failed += 1
         config = layout(tmp, DISGUISED)
-        forced = check.ask(sshd, config, "alex", "192.0.2.1", None).get("forcecommand")
+        forced = check.ask(sshd, config, None, "alex", "192.0.2.1", None, 22).get("forcecommand")
         if forced != ["/bin/x"]:
             print(f"sshd forces {forced} at 192.0.2.1 with the disguised Match line, expected /bin/x", file=sys.stderr)
             failed += 1

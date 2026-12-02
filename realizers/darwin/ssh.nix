@@ -6,8 +6,9 @@
 # Either way ../ssh-check.nix compares the keys, clients and pins with the model while the Mac evaluates.
 # macOS's own sshd_config, which nix-darwin leaves, reads ~/.ssh/authorized_keys and lets passwords in
 # unless a setting of nix-darwin's turns them off, and no switch sees it. So where the realizer runs, the
-# end of each activation asks the Mac's sshd itself what it does for each account (./sshd-check.py) and
-# fails when that differs from the model, and a deploy goes back. Elsewhere the check reads only
+# end of each activation asks the Mac's sshd itself what it does for each account and fails when that
+# differs from the model, and a deploy goes back. It runs the script NixOS's build runs
+# (../sshd-check.py); its expected file says how a Mac's sshd differs. Elsewhere the check reads only
 # nix-darwin's sshd_config text (./sshd-config.nix).
 {
   config,
@@ -60,8 +61,18 @@ let
     builtins.toJSON {
       inherit host root;
       inherit (ssh) passwords homeKeys;
-      managed = setting "AuthorizedKeysCommand";
-      managedUser = setting "AuthorizedKeysCommandUser";
+      # launchd listens for sshd, on port 22 whatever sshd_config says.
+      port = 22;
+      listens = false;
+      # macOS's sshd_config includes sshd_config.d, which holds nix-darwin's files and macOS's own.
+      followIncludes = true;
+      managed = {
+        command = setting "AuthorizedKeysCommand";
+        user = setting "AuthorizedKeysCommandUser";
+      };
+      # nix-darwin's users.users lists only the accounts it makes, not macOS's; the global AllowUsers,
+      # which the probes compare, names the declared ones only.
+      others = [ ];
       local = lib.filter ip (lib.findFirst (p: p.host == host) { addresses = [ ]; } ssh.hosts).addresses;
       logins = map (l: {
         inherit (l) name;
@@ -140,7 +151,7 @@ in
       system.activationScripts.postActivation.text = lib.mkIf (ssh.logins != [ ]) (
         lib.mkOrder 2000 ''
           echo "checking sshd against fleet.json..." >&2
-          ${pkgs.python3}/bin/python3 ${./sshd-check.py} /usr/sbin/sshd /etc/ssh/sshd_config ${expected}
+          ${pkgs.python3}/bin/python3 ${../sshd-check.py} /usr/sbin/sshd /etc/ssh/sshd_config ${expected}
         ''
       );
     })

@@ -39,7 +39,7 @@ needs only `typescript`.
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
 | `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, its Nix, its secrets, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
 | `realizers/darwin/` | nix-darwin modules that realize a Mac's entry where a host turns them on: its SSH, its Nix, its secrets and how it joins the tailnet, with the checks its activation runs; elsewhere they only compare the Mac with its entry |
-| `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/nixos/sshd-check.py` while they build |
+| `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/sshd-check.py` while they build, and realized Macs at the end of their activation |
 | `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |
 | `realizers/secrets-check.nix` | The secrets check both of them use |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
@@ -97,14 +97,17 @@ that makes its account, which knows the program. On every host that declares log
 not, the check refuses SSH that differs from the model. While the host evaluates: an account with
 keys that nothing declares or other keys than declared, a build machine or another client that dials
 a fleet host at an address or port the model doesn't give it, and a key pinned for a fleet host other
-than the model's. While the system builds, `realizers/nixos/sshd-check.py` asks sshd itself
+than the model's. While the system builds, `realizers/sshd-check.py` asks sshd itself
 (`sshd -T -C user=…,addr=…`) what it does for each declared account from each address it may come
 from, Match blocks applied: its port, AllowUsers and other limits, passwords, keys from home
-directories, the command it forces. A Mac's sshd also reads macOS's own sshd_config, which no switch
-writes, so where `realizers/darwin/ssh.nix` realizes a Mac, writing its settings first into the file
-of nix-darwin's that macOS's sshd_config reads, the end of every activation runs
-`realizers/darwin/sshd-check.py`: the same questions to the Mac's sshd, against its real files, and the
-keys the AuthorizedKeysCommand gives each account. It fails the activation, so a deploy that goes back
+directories, the command it forces, and that every other way in (empty passwords, host-based, GSSAPI,
+Kerberos, user CA keys, principals) is off. It also refuses lines in sshd_config that no probe sees:
+an Include, who may log in set in any Match block, and how a login authenticates or what it runs set
+in a Match block other than `Match All` or `Match User` with declared accounts. A Mac's sshd also
+reads macOS's own sshd_config, which no switch writes, so where `realizers/darwin/ssh.nix` realizes a
+Mac, writing its settings first into the file of nix-darwin's that macOS's sshd_config reads, the end
+of every activation runs the same script against the Mac's real files, following their Includes, and
+compares the keys the AuthorizedKeysCommand gives each account. It fails the activation, so a deploy that goes back
 on failure goes back. On a Mac it doesn't realize, it reads what nix-darwin's sshd settings grant while
 it evaluates, so a fleet whose Macs keep their own SSH configuration still sees the whole mesh. A
 host's own modules add what its clients dial and pin elsewhere, such as a user's `~/.ssh/config`, to

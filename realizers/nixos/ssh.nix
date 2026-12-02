@@ -5,7 +5,7 @@
 # program. A host's own SSH configuration stays until `fleetModel.ssh.realize` turns the realizer on.
 #
 # Either way, once the host declares logins, ../ssh-check.nix refuses a host whose keys, clients or
-# pins differ from the model while it evaluates, and ./sshd-check.py asks sshd what it does for each
+# pins differ from the model while it evaluates, and ../sshd-check.py asks sshd what it does for each
 # declared account while the system builds, Match blocks and all, and fails it when that differs.
 {
   config,
@@ -37,6 +37,11 @@ let
   expected = {
     inherit host;
     inherit (ssh) port passwords homeKeys;
+    # sshd opens its own socket; startWhenNeeded is refused below.
+    listens = true;
+    # NixOS writes no Include, and sshd would skip one whose files the build can't see.
+    followIncludes = false;
+    managed.file = "/etc/ssh/authorized_keys.d/%u";
     root = lib.any (l: l.name == "root") ssh.logins;
     local = lib.filter ip (lib.findFirst (p: p.host == host) { addresses = [ ]; } ssh.hosts).addresses;
     others = lib.subtractLists (map (l: l.name) ssh.logins) (lib.attrNames config.users.users);
@@ -58,9 +63,9 @@ let
       }
       ''
         ssh-keygen -q -t ed25519 -N "" -f key
-        python3 ${./sshd-check.py} ${sshd.package}/bin/sshd ${
+        python3 ${../sshd-check.py} ${sshd.package}/bin/sshd ${
           config.environment.etc."ssh/sshd_config".source
-        } key "$expectedPath"
+        } "$expectedPath" key
         touch $out
       '';
 in

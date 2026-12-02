@@ -201,7 +201,7 @@ let
   ) ssh.logins;
 
   # sshd's own settings, where the platform reads them while evaluating; NixOS asks sshd itself while
-  # it builds the system (./nixos/sshd-check.py).
+  # it builds the system (./sshd-check.py).
   sshd = seen.sshd;
   sshdProblems = lib.optionals (sshd != null) (
     map

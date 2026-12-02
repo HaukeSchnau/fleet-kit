@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 18, 2026-12-02
+
+- fix(realizers): NixOS and nix-darwin run one sshd check, so Linux gets the Mac's rules
+
 ## Snapshot 17, 2026-12-02
 
 - feat(realizers): darwin realizers for SSH, Nix, secrets and Tailscale, on for one Mac

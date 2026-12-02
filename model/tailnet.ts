@@ -50,7 +50,8 @@ function render(part: FleetPart, t: ResolvedTailnet, indent: string): string[] {
   ]
   for (const test of t.tests) {
     lines.push(`${indent}\t// ${test.host ?? `${test.src}'s own devices`}`, `${indent}\t{`, `${indent}\t\t"src": ${quote(test.src)},`)
-    if (test.proto !== "tcp") lines.push(`${indent}\t\t"proto": ${quote(test.proto)},`)
+    // Without a proto, Tailscale checks TCP and UDP both.
+    lines.push(`${indent}\t\t"proto": ${quote(test.proto)},`)
     lines.push(`${indent}\t\t"accept": [`)
     for (const a of test.accept) lines.push(`${indent}\t\t\t${quote(address(a.address, a.port))}, // ${a.host}: ${a.why.join("; ")}`)
     lines.push(`${indent}\t\t],`, `${indent}\t},`)

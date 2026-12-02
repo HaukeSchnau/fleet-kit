@@ -50,7 +50,9 @@ needs only `typescript`.
 Copy `example/`. `hosts.ts` declares the hosts, and its keys become the `HostName` type, so a
 service that names a host that doesn't exist fails to type-check. Each service is a folder with a
 `service.ts`, and `build.ts` finds them. A service's `uses` names what it connects to, in the
-direction of the connection. Its `secrets` name keys and never hold values.
+direction of the connection: the instance on its own host if there is one, else every instance, and
+with `<service>@*` every instance but its own. What it checks on other hosts from outside over the tailnet, a
+port it connects to or a ping, is in `monitors`. Its `secrets` name keys and never hold values.
 
 Each piece of `state` says what it is, and that decides how the host's backup takes it. `files`
 are read as they are, a `sqlite` database is staged as a consistent copy, a `postgres` database is

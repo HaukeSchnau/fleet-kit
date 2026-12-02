@@ -417,9 +417,14 @@ export interface Service<H extends string = string> {
   /** sops keys the service reads (SecretRef). `{host}` in a name becomes the instance's host; an object
    *  limits a key to some of the service's hosts. */
   secrets?: (SecretRef | { name: SecretRef; hosts: H[] })[]
-  /** What this service connects to: other services by name, or externals as `ext:<name>`.
-   *  The direction matters: an agent that dials its controller uses the controller. */
+  /** What this service connects to: other services by name, or externals as `ext:<name>`. A name means the
+   *  instance on the same host if there is one, else every instance; `<name>@*` means every instance but its
+   *  own, as for a controller that drives each host's. The direction matters: an agent that dials its
+   *  controller uses the controller. */
   uses?: string[]
+  /** Hosts each instance checks from outside over the tailnet, as a monitor does, beside what it uses: the
+   *  TCP ports it connects to on their Tailnet addresses, or "icmp" for a ping. */
+  monitors?: Partial<Record<H, (number | "icmp")[]>>
   /** One budget for every instance, or one per host. */
   budget?: Budget | Partial<Record<H, Budget>>
   /** What its instances must show after a switch: one for every instance, or one per host. */

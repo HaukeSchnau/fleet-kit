@@ -1929,6 +1929,21 @@
       {
         "accept": [
           {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "substitutes from builds"
+            ]
+          }
+        ],
+        "host": "core",
+        "proto": "udp",
+        "src": "100.64.0.2"
+      },
+      {
+        "accept": [
+          {
             "address": "100.64.0.2",
             "host": "core",
             "port": 22,
@@ -1984,6 +1999,32 @@
           {
             "address": "100.64.0.2",
             "host": "core",
+            "port": 443,
+            "why": [
+              "agents uses git.core.example.net",
+              "ci-agent uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "agents uses ci.example.net",
+              "ci-agent uses ci.example.net"
+            ]
+          }
+        ],
+        "host": "desk",
+        "proto": "udp",
+        "src": "100.64.0.3"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
             "port": 22,
             "why": [
               "SSH as alex",
@@ -2032,6 +2073,32 @@
         ],
         "host": "edge",
         "proto": "tcp",
+        "src": "100.64.0.1"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "ci uses git.core.example.net",
+              "ci-agent uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "ci-agent uses cache.desk.example.net",
+              "substitutes from builds"
+            ]
+          }
+        ],
+        "host": "edge",
+        "proto": "udp",
         "src": "100.64.0.1"
       },
       {
@@ -2100,6 +2167,38 @@
             "host": "core",
             "port": 443,
             "why": [
+              "agents uses git.core.example.net",
+              "rebuilds from git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "substitutes from builds"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "agents uses ci.example.net"
+            ]
+          }
+        ],
+        "host": "laptop",
+        "proto": "udp",
+        "src": "100.64.0.4"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
               "git.core.example.net"
             ]
           },
@@ -2121,6 +2220,36 @@
           }
         ],
         "proto": "tcp",
+        "src": "alex@example.net"
+      },
+      {
+        "accept": [
+          {
+            "address": "100.64.0.2",
+            "host": "core",
+            "port": 443,
+            "why": [
+              "git.core.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.3",
+            "host": "desk",
+            "port": 443,
+            "why": [
+              "cache.desk.example.net"
+            ]
+          },
+          {
+            "address": "100.64.0.1",
+            "host": "edge",
+            "port": 443,
+            "why": [
+              "ci.example.net"
+            ]
+          }
+        ],
+        "proto": "udp",
         "src": "alex@example.net"
       }
     ]

@@ -1,5 +1,5 @@
 // node model/tailnet-test.ts: the build's tailnet findings, how hosts join, the policy's tests derived from
-// the fleet's connections, and the policy file's rendering. Exits 1 on a failure.
+// the fleet's connections and monitors, and the policy file's rendering. Exits 1 on a failure.
 import { build } from "./build.ts"
 import { hujson, tailnetPolicy } from "./tailnet.ts"
 import type { FleetInput, Host, HostTailscale, Service } from "./types.ts"
@@ -99,18 +99,42 @@ expect(
   build(fleet({}, {}, { domain: "t.ts.net", owners: ["ann@example.net"], controlUrl: "https://control.example.net" })).tailnet?.controlUrl,
   "https://control.example.net",
 )
-// a uses web over its tailnet routes and endpoints, not the public route or the local endpoint; its
-// builds go to b's LAN address, off the tailnet. The laptop's key logs in on b; Ann reaches b's routes.
+// a uses web over its tailnet routes, HTTPS and HTTP/3, and endpoints, not the public route or the local
+// endpoint; its builds go to b's LAN address, off the tailnet. The laptop's key logs in on b; Ann reaches
+// b's routes.
 const brief = resolved.tailnet?.tests.map((t) => ({ src: t.src, proto: t.proto, accept: t.accept.map((a) => `${a.host}:${a.port} ${a.why.join("; ")}`) }))
 expect("the tests", brief, [
   { src: "100.64.0.1", proto: "tcp", accept: ["b:443 client uses b.t.ts.net; client uses ui.b.example.net", "b:2222 SSH as ops", "b:9000 client uses web@b's api"] },
-  { src: "100.64.0.1", proto: "udp", accept: ["b:53 client uses web@b's dns"] },
+  { src: "100.64.0.1", proto: "udp", accept: ["b:53 client uses web@b's dns", "b:443 client uses b.t.ts.net; client uses ui.b.example.net"] },
   { src: "100.64.0.3", proto: "tcp", accept: ["b:2222 SSH as ops"] },
   { src: "ann@example.net", proto: "tcp", accept: ["b:443 b.t.ts.net; ui.b.example.net"] },
+  { src: "ann@example.net", proto: "udp", accept: ["b:443 b.t.ts.net; ui.b.example.net"] },
 ])
 // A client that dials b's IPv6 address is tested there; one that dials its name, at its IPv4 one.
 const v6 = build(fleet({ b: { networks: { tailnet: { address: "100.64.0.2", address6: "fd7a::2" } }, ssh: { hostKey: key(4), port: 2222, address: "fd7a::2" } } }))
 expect("a dial of b's IPv6 address", v6.tailnet?.tests.map((t) => t.accept.map((a) => `${a.address}:${a.port}`)), [["fd7a::2:2222"], ["fd7a::2:2222"]])
+// A monitor connects to a port on another host over the tailnet, or pings it; one of a host off the
+// tailnet, or of no host, is refused.
+const watching = build(fleet({}, { web: services.web, mon: { host: "a", monitors: { b: [9000, 2222, "icmp"] } } }))
+expect("a monitor's tests", watching.tailnet?.tests.filter((t) => t.host === "a").map((t) => [t.proto, t.accept.map((a) => `${a.host}:${a.port} ${a.why.join("; ")}`)]), [
+  ["icmp", ["b:0 mon monitors it"]],
+  ["tcp", ["b:2222 SSH as ops; mon monitors it", "b:9000 mon monitors it"]],
+])
+expect("a monitor of a host that isn't one", errors(fleet({}, { mon: { host: "a", monitors: { c: [22] } as Service["monitors"] } })), ["references:mon@a:monitors:c"])
+const offTailnet = fleet({}, { mon: { host: "a", monitors: { c: ["icmp"] } as Service["monitors"] } })
+offTailnet.hosts.c = { ...linux, networks: { lan: { address: "10.0.0.3" } } }
+expect("a monitor of a host off the tailnet", errors(offTailnet), ["tailscale:mon@a:monitors:c"])
+
+// `<service>@*` uses every instance, the one on its own host too, but never itself; a plain name only
+// the one on its own host.
+const everywhere = build(fleet({}, {
+  web: { host: ["a", "b"], routes: { ui: { port: 8000, visibility: "tailnet" } }, uses: ["web@*"] },
+  ctl: { host: "a", uses: ["web@*"] },
+  near: { host: "a", uses: ["web"] },
+}))
+expect("uses of every instance", ["ctl@a", "near@a", "web@a", "web@b"].map((id) => everywhere.instances[id].uses), [["web@a", "web@b"], ["web@a"], ["web@b"], ["web@a"]])
+expect("a use of every instance of nothing", errors(fleet({}, { ctl: { host: "a", uses: ["nothing@*"] } })), ["references:ctl@a:uses:nothing"])
+
 const handJoined = build(fleet({ a: { tailscale: { ...server, deviceId: "42" } } }))
 expect("a hand-joined server", [handJoined.hosts.a.tailscale?.joins, handJoined.tailnet?.devices], ["hand", [{ host: "a", id: "42", tags: ["tag:server"] }]])
 
@@ -119,11 +143,13 @@ const template = '// top\n{\n\t"grants": [{"src": ["*"], "dst": ["*"], "ip": ["*
 const policy = tailnetPolicy(resolved.tailnet!, template)
 expect("the policy's head", policy.split("\n").slice(0, 5), ["// top", "{", '\t"grants": [{"src": ["*"], "dst": ["*"], "ip": ["*"]}], // "tests": []', "", '\t"tagOwners": {"tag:server": ["ann@example.net"]},'])
 const parsed = hujson(policy) as { tests: { src: string; proto?: string; accept: string[] }[] }
+// Each test names its protocol: without one, Tailscale checks TCP and UDP both.
 expect("the policy's tests", parsed.tests, [
-  { src: "100.64.0.1", accept: ["100.64.0.2:443", "100.64.0.2:2222", "100.64.0.2:9000"] },
-  { src: "100.64.0.1", proto: "udp", accept: ["100.64.0.2:53"] },
-  { src: "100.64.0.3", accept: ["100.64.0.2:2222"] },
-  { src: "ann@example.net", accept: ["100.64.0.2:443"] },
+  { src: "100.64.0.1", proto: "tcp", accept: ["100.64.0.2:443", "100.64.0.2:2222", "100.64.0.2:9000"] },
+  { src: "100.64.0.1", proto: "udp", accept: ["100.64.0.2:53", "100.64.0.2:443"] },
+  { src: "100.64.0.3", proto: "tcp", accept: ["100.64.0.2:2222"] },
+  { src: "ann@example.net", proto: "tcp", accept: ["100.64.0.2:443"] },
+  { src: "ann@example.net", proto: "udp", accept: ["100.64.0.2:443"] },
 ])
 expect("an IPv6 destination", tailnetPolicy(v6.tailnet!, "{\n\t// fleet: tagOwners\n\t// fleet: tests\n}").includes('"[fd7a::2]:2222", // b: SSH as ops'), true)
 expect("HuJSON", hujson('{"a": "x // y", /* c */ "b": [1, 2,],} // z'), { a: "x // y", b: [1, 2] })

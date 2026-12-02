@@ -115,7 +115,8 @@ export interface TailnetTest {
   src: string
   /** The host `src` is, or absent for an owner's devices. */
   host?: string
-  proto: "tcp" | "udp"
+  proto: "tcp" | "udp" | "icmp"
+  /** The addresses and ports that must accept it (ICMP's port is 0), the host each is, and why. */
   accept: { host: string; address: string; port: number; why: string[] }[]
 }
 
@@ -292,6 +293,8 @@ export interface Instance {
   secrets: string[]
   /** Instance ids or `ext:<name>`. */
   uses: string[]
+  /** Hosts it checks from outside over the tailnet; ICMP's port is 0. */
+  monitors?: { host: string; protocol: "tcp" | "icmp"; port: number }[]
   slice?: Slice
 }
 

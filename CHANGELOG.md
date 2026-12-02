@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 23, 2026-12-02
+
+- feat(tailnet): the model knows the connections the hosts make, and the policy tests them
+
 ## Snapshot 22, 2026-12-02
 
 - feat(nix): builds may lock memory where the model says, so VM tests keep theirs out of swap

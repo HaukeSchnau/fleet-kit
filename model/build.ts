@@ -217,8 +217,13 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         })),
         state: Object.entries(s.state ?? {}).sort(byId).map(resolveState),
         secrets: secretsOn(s, host).sort(), uses: [],
+        ...(s.monitors && {
+          monitors: Object.entries(s.monitors).sort(byId).flatMap(([to, ports]) =>
+            (ports ?? []).map((p) => (p === "icmp" ? { host: to, protocol: "icmp" as const, port: 0 } : { host: to, protocol: "tcp" as const, port: p }))),
+        }),
         ...(budget && { slice: slice(budget) }),
       }
+      for (const m of instances[id].monitors ?? []) ref("references", id, "monitors", m.host, hostNames)
       for (const e of instances[id].endpoints)
         if (e.caddy !== undefined && e.protocol !== "tcp") find("routes", "error", id, `endpoint ${e.name} is ${e.protocol}, which Caddy can't hold for it`, `${e.name}:caddy`)
         else if (e.caddy !== undefined && !e.caddy.trim()) find("routes", "error", id, `endpoint ${e.name}'s caddy names nothing Caddy passes on`, `${e.name}:caddy`)
@@ -269,7 +274,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     }
   }
 
-  // Uses, resolved to instances: the one on the same host if there is one, else all of them.
+  // Uses, resolved to instances: the one on the same host if there is one, else all of them; with @*, all
+  // of them but itself.
   // A use across hosts records the networks it can travel over; with none, it can't connect.
   for (const [id, inst] of Object.entries(instances)) {
     for (const u of input.services[inst.service].uses ?? []) {
@@ -277,9 +283,11 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         if (ref("references", id, "uses", u.slice(4), extNames)) { inst.uses.push(u); edge("uses", id, u, false) }
         continue
       }
-      if (!ref("references", id, "uses", u, serviceNames)) continue
-      const local = instancesOf[u].filter((t) => instances[t].host === inst.host)
-      for (const t of local.length ? local : instancesOf[u]) {
+      const every = u.endsWith("@*")
+      const name = every ? u.slice(0, -"@*".length) : u
+      if (!ref("references", id, "uses", name, serviceNames)) continue
+      const local = instancesOf[name].filter((t) => instances[t].host === inst.host)
+      for (const t of every ? instancesOf[name].filter((t) => t !== id) : local.length ? local : instancesOf[name]) {
         inst.uses.push(t)
         const provider = instances[t]
         if (provider.host === inst.host) {
@@ -704,11 +712,12 @@ function resolveTailnet(
   }
 
   // Each connection by its source, a host's name or an owner's login, and protocol; then by destination.
+  type Proto = TailnetTest["proto"]
   const conns = new Map<string, Map<string, { host: string; address: string; port: number; why: Set<string> }>>()
   const node = (host: string) => (hosts[host]?.tailscale ? hosts[host].networks.tailnet.address : undefined)
   // `dials` is the address a client dials, which stands in the test when it is one of the host's Tailscale
-  // addresses; a name stands for its IPv4 one, as MagicDNS answers it.
-  const connect = (src: string, proto: "tcp" | "udp", to: string, port: number, why: string, dials?: string) => {
+  // addresses; a name stands for its IPv4 one, as MagicDNS answers it. ICMP's port is 0.
+  const connect = (src: string, proto: Proto, to: string, port: number, why: string, dials?: string) => {
     const v4 = node(to)
     if (v4 === undefined || src === to) return
     if (hosts[src] && node(src) === undefined) return
@@ -723,10 +732,11 @@ function resolveTailnet(
   // A dial reaches a host over the tailnet unless it names the host's address on another network.
   const overTailnet = (to: string, address: string) =>
     !Object.entries(hosts[to].networks).some(([n, a]) => n !== "tailnet" && (a.address === address || a.address6 === address))
-  // What a service offers the tailnet: its routes through its host's Caddy, its endpoints on their ports.
+  // What a service offers the tailnet: its routes through its host's Caddy, which answers HTTPS on TCP and
+  // HTTP/3 on UDP, and its endpoints on their ports.
   const offers = (from: string, id: string, why: (what: string) => string) => {
     const to = instances[id].host
-    for (const r of instances[id].routes) if (r.visibility === "tailnet") connect(from, "tcp", to, 443, why(r.fqdn))
+    for (const r of instances[id].routes) if (r.visibility === "tailnet") for (const proto of ["tcp", "udp"] as const) connect(from, proto, to, 443, why(r.fqdn))
     for (const e of instances[id].endpoints)
       if (e.visibility === "tailnet") connect(from, e.protocol === "udp" ? "udp" : "tcp", to, e.port, why(`${id}'s ${e.name}`))
   }
@@ -749,15 +759,24 @@ function resolveTailnet(
       const id = caches[s.cache]?.instance
       const site = new URL(s.url).hostname
       for (const r of id ? instances[id].routes : [])
-        if (r.visibility === "tailnet" && r.fqdn === site) connect(from, "tcp", instances[id!].host, 443, `substitutes from ${s.cache}`)
+        if (r.visibility === "tailnet" && r.fqdn === site)
+          for (const proto of ["tcp", "udp"] as const) connect(from, proto, instances[id!].host, 443, `substitutes from ${s.cache}`)
     }
   }
+  // What monitors check from outside, over the tailnet: a port, or a ping.
+  for (const [id, inst] of Object.entries(instances).sort(byId))
+    for (const m of inst.monitors ?? []) {
+      if (!hosts[m.host]) continue
+      if (node(inst.host) === undefined || node(m.host) === undefined)
+        find("tailscale", "error", id, `${id} monitors ${m.host} over the tailnet, but ${node(inst.host) === undefined ? inst.host : m.host} isn't on it`, `monitors:${m.host}`)
+      else connect(inst.host, m.protocol, m.host, m.port, `${inst.service} monitors it`)
+    }
   for (const owner of t.owners)
     for (const [to, h] of Object.entries(hosts).sort(byId))
-      for (const r of h.routes) if (r.visibility === "tailnet") connect(owner, "tcp", to, 443, r.fqdn)
+      for (const r of h.routes) if (r.visibility === "tailnet") for (const proto of ["tcp", "udp"] as const) connect(owner, proto, to, 443, r.fqdn)
 
   const tests: TailnetTest[] = [...conns.entries()].map(([key, dsts]) => {
-    const [proto, src] = key.split(" ") as ["tcp" | "udp", string]
+    const [proto, src] = key.split(" ") as [Proto, string]
     const host = hosts[src] ? src : undefined
     return {
       src: host !== undefined ? node(host)! : src, ...(host !== undefined && { host }), proto,
@@ -766,7 +785,7 @@ function resolveTailnet(
         .map((d) => ({ host: d.host, address: d.address, port: d.port, why: [...d.why].sort() })),
     }
   })
-  // Hosts in name order, then the owners' devices; tcp before udp.
+  // Hosts in name order, then the owners' devices; icmp, tcp, udp.
   const order = (x: TailnetTest) => `${x.host === undefined ? 1 : 0} ${x.host ?? x.src} ${x.proto}`
   tests.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))
 

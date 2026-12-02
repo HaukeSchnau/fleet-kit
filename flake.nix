@@ -1,10 +1,21 @@
 {
   description = "fleet-kit: a fleet of machines as a TypeScript model, with checks, diagrams and an explorer";
 
-  inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    # Only the checks of the Home Manager modules use it.
+    home-manager = {
+      url = "github:nix-community/home-manager/master";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      home-manager,
+    }:
     let
       inherit (nixpkgs) lib;
       systems = [
@@ -13,6 +24,16 @@
         "aarch64-darwin"
       ];
       forAll = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # Per system, the checks `f` gives, and on Linux the workspace checkouts' module's, which build homes.
+      checksFor =
+        f:
+        forAll (
+          pkgs:
+          f pkgs
+          // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+            import ./modules/home-manager/workspace-repos/checks.nix { inherit home-manager pkgs self; }
+          )
+        );
       example = builtins.fromJSON (builtins.readFile ./example/fleet.json);
       src = lib.fileset.toSource {
         root = ./.;
@@ -36,6 +57,10 @@
         '';
     in
     {
+      # Nix modules beside the realizers that don't read fleet.json (modules/README.md).
+      homeManagerModules.workspaceRepos = ./modules/home-manager/workspace-repos;
+      darwinModules.wireguardProfiles = ./modules/darwin/wireguard-profiles.nix;
+
       packages = forAll (pkgs: {
         # Every view of the example as D2 and SVG. d2 lays out with ELK, which gives the same bytes
         # for the same input, so `nix build .#diagrams --rebuild` checks the output is deterministic.
@@ -55,7 +80,7 @@
         '';
       });
 
-      checks = forAll (pkgs: {
+      checks = checksFor (pkgs: {
         # Types, the build's tests, and an example/fleet.json that is fresh and has no errors, with
         # secrets files and copies that match it and a fresh tailnet policy.
         lint = inSource pkgs "fleet-kit-lint" [ pkgs.nodejs pkgs.typescript ] ''

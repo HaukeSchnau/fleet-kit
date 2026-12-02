@@ -20,7 +20,7 @@ node generators/diagrams.ts example/fleet.json out   # every view as D2
 node generators/follow-up-map.ts example/fleet.json map.json   # the map work items point at
 nix build .#diagrams                                 # the example's views as D2 and SVG
 nix build .#explorer                                 # the explorer with the example, ready to serve
-nix flake check                                      # types, the example, diagrams, explorer, realizers
+nix flake check                                      # types, the example, diagrams, explorer, realizers, modules
 ```
 
 Node 24 or newer runs the TypeScript directly. The model has no npm dependencies, so type checking
@@ -43,6 +43,7 @@ needs only `typescript`.
 | `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |
 | `realizers/secrets-check.nix` | The secrets check both of them use |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
+| `modules/` | Nix modules that don't read `fleet.json`: `homeManagerModules.workspaceRepos`, which keeps a user's checkouts in step with an inventory, and `darwinModules.wireguardProfiles`, WireGuard profiles a Mac brings up by name (`modules/README.md`) |
 
 ## Writing a fleet
 

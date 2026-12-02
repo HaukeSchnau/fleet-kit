@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 15, 2026-12-02
+
+- refactor: move what fleet uses from nix-infra-modules into fleet, and drop the input
+
 ## Snapshot 14, 2026-12-02
 
 - feat(tailnet): hosts join the tailnet as the fleet model says, and the policy's tag owners follow from it

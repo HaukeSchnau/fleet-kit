@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 17, 2026-12-02
+
+- feat(realizers): darwin realizers for SSH, Nix, secrets and Tailscale, on for one Mac
+
 ## Snapshot 16, 2026-12-02
 
 - fix: the follow-up map takes only the parts of fleet.json it reads

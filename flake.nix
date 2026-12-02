@@ -513,7 +513,17 @@
                 };
                 assertions = mkOption { type = types.listOf types.attrs; };
                 system.checks = mkOption { default = [ ]; };
-                environment.etc = mkOption { default = { }; };
+                system.activationScripts.postActivation.text = mkOption {
+                  type = types.lines;
+                  default = "";
+                };
+                # nix-darwin's file that has sshd read the keys it writes.
+                environment.etc = mkOption {
+                  default."ssh/sshd_config.d/101-authorized-keys.conf".text = ''
+                    AuthorizedKeysCommand /bin/cat /etc/ssh/nix_authorized_keys.d/%u
+                    AuthorizedKeysCommandUser _sshd
+                  '';
+                };
               };
             };
             eval =
@@ -801,7 +811,49 @@
               ++ expect "the laptop with macOS's settings" (failed (laptop "")) [
                 "fleet.json: laptop's sshd lets passwords in, but fleet.json says passwords = false"
                 "fleet.json: laptop's sshd takes keys outside the switch, such as ~/.ssh/authorized_keys, but fleet.json says homeKeys = false"
-              ];
+              ]
+              ++ expect "the laptop with one key and quoted values" (failed (
+                laptop "PasswordAuthentication 'no'\nKbdInteractiveAuthentication 'no'\nAuthorizedKeysFile 'none'\nAuthenticationMethods publickey"
+              )) [ ]
+              # Realized, a Mac's sshd gets the model's settings first in nix-darwin's file, its clients the
+              # pins and names, and its activation asks sshd itself, so the evaluation reads no sshd text.
+              ++ (
+                let
+                  realized = eval "laptop" "darwin" realize;
+                in
+                expect "the realized laptop's failures" (failed realized) [ ]
+                ++
+                  expect "the realized laptop's sshd"
+                    {
+                      inherit (realized.services.openssh) enable extraConfig;
+                    }
+                    {
+                      enable = true;
+                      extraConfig = "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nAuthorizedKeysFile none\nAllowUsers alex\n";
+                    }
+                ++ expect "the realized laptop's keys" realized.users.users.alex.openssh.authorizedKeys.keys [
+                  alex
+                ]
+                ++ expect "the realized laptop's pins" (lib.attrNames realized.programs.ssh.knownHosts) [
+                  "core"
+                  "desk"
+                  "edge"
+                  "laptop"
+                ]
+                ++
+                  expect "the realized laptop's sshd as the check reads it" realized.fleetModel.ssh.observed.sshd
+                    null
+                ++
+                  expect "the realized laptop's activation asks sshd"
+                    (lib.hasInfix "sshd-check.py /usr/sbin/sshd /etc/ssh/sshd_config" realized.system.activationScripts.postActivation.text)
+                    true
+              )
+              ++ expect "a realized laptop whose sshd is off" (failed (
+                eval "laptop" "darwin" {
+                  imports = [ realize ];
+                  services.openssh.enable = lib.mkForce false;
+                }
+              )) [ "fleet.json: laptop declares logins, but its sshd is off" ];
           in
           pkgs.runCommand "realizer-ssh" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
@@ -855,6 +907,10 @@
                 nix.gc.options = mkOption { default = ""; };
                 assertions = mkOption { type = types.listOf types.attrs; };
                 system.checks = mkOption { default = [ ]; };
+                system.systemBuilderArgs = mkOption {
+                  type = types.attrsOf types.unspecified;
+                  default = { };
+                };
               };
             };
             # What NixOS adds to these lists itself.
@@ -1061,7 +1117,36 @@
               }) "sends builds to"
               ++ refuses "the laptop trusting another user" (laptop {
                 nix.settings.trusted-users = [ "nobody" ];
-              }) "trusts the users";
+              }) "trusts the users"
+              # Realized, a Mac's Nix is the model's in place of what nix-darwin adds, and its system's build
+              # asks Nix what its nix.conf and machines file amount to.
+              ++ (
+                let
+                  realizedLaptop = eval "laptop" "darwin" {
+                    nix.settings.trusted-users = [ "root" ];
+                    fleetModel.nix = {
+                      realize = true;
+                      keyFiles.alex = "/etc/nix/builder_ed25519";
+                    };
+                  };
+                in
+                expect "the realized laptop's failures" (failed realizedLaptop) [ ]
+                ++ expect "the realized laptop's caches" realizedLaptop.nix.settings.substituters (urls "laptop")
+                ++ expect "the realized laptop's trusted users" realizedLaptop.nix.settings.trusted-users [
+                  "root"
+                  "alex"
+                ]
+                ++ expect "the realized laptop's builder key" (map (m: m.sshKey) realizedLaptop.nix.buildMachines) [
+                  "/etc/nix/builder_ed25519"
+                ]
+                ++
+                  expect "the realized laptop's build check"
+                    (realizedLaptop.system.systemBuilderArgs.fleetNixCheck.name or null)
+                    "fleet-nix-laptop"
+              )
+              ++ refuses "a realized laptop without its builder's key file" (eval "laptop" "darwin" {
+                fleetModel.nix.realize = true;
+              }) "set fleetModel.nix.keyFiles.alex";
           in
           pkgs.runCommand "realizer-nix" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
@@ -1115,7 +1200,10 @@
                       home = nullOrStr;
                       sshKeyPaths = mkOption { default = [ ]; };
                     };
-                    environment = mkOption { default = { }; };
+                    environment = mkOption {
+                      type = types.attrsOf (types.either types.str types.path);
+                      default = { };
+                    };
                   };
                   systemd.services = mkOption {
                     type = types.attrsOf types.anything;
@@ -1228,7 +1316,26 @@
               }) "reads ci/ (a grant)"
               ++ refuses "the laptop reading a key" (eval "laptop" "darwin" {
                 sops.secrets."ci/agent-token" = { };
-              }) "reads ci/agent-token";
+              }) "reads ci/agent-token"
+              # Realized on a Mac, whose activation runs with root's HOME, sops-nix also empties HOME.
+              ++ (
+                let
+                  mac =
+                    extra:
+                    eval "edge" "darwin" {
+                      imports = [
+                        edgeReads
+                        extra
+                      ];
+                      fleetModel.secrets.realize = true;
+                    };
+                in
+                expect "a realized Mac's failures" (failed (mac { })) [ ]
+                ++ expect "a realized Mac's sops environment" (mac { }).sops.environment { HOME = "/var/empty"; }
+                ++ refuses "a realized Mac whose sops reads another home" (mac {
+                  sops.environment.HOME = lib.mkForce "/Users/alex";
+                }) "decrypts with other keys"
+              );
           in
           pkgs.runCommand "realizer-secrets" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
@@ -1267,6 +1374,24 @@
             ''
               cp ${./realizers/nixos}/sshd-check*.py .
               python3 sshd-check-test.py
+              touch $out
+            '';
+
+        # The scripts a Mac's activation runs where the darwin realizers run: the check that asks the
+        # Mac's sshd, against configurations laid out as a Mac's, and the comparison of its Tailscale
+        # client's state with the model.
+        realizer-darwin-scripts =
+          pkgs.runCommand "realizer-darwin-scripts"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.openssh
+              ];
+            }
+            ''
+              cp ${./realizers/darwin}/*.py .
+              python3 sshd-check-test.py
+              python3 tailscale-set-test.py
               touch $out
             '';
 
@@ -1495,6 +1620,12 @@
                 services.tailscale = {
                   enable = option false;
                   overrideLocalDns = option false;
+                  package = option pkgs.tailscale;
+                };
+                system.primaryUser = option "alex";
+                system.activationScripts.postActivation.text = mkOption {
+                  type = types.lines;
+                  default = "";
                 };
                 assertions = mkOption { type = types.listOf types.attrs; };
               };
@@ -1507,6 +1638,7 @@
                   (if platform == "nixos" then ./realizers/nixos/tailscale.nix else ./realizers/darwin/tailscale.nix)
                   (if platform == "nixos" then nixosStubs else darwinStubs)
                   {
+                    _module.args.pkgs = pkgs;
                     fleetModel = {
                       inherit resolved host;
                     };
@@ -1663,7 +1795,36 @@
               }) "overrideLocalDns"
               ++ refuses "a Mac that joins with a key" (eval (lib.recursiveUpdate example {
                 hosts.laptop.tailscale.joins = "key";
-              }) "laptop" "darwin" laptop) "nothing on a Mac uses one";
+              }) "laptop" "darwin" laptop) "nothing on a Mac uses one"
+              # Realized, a Mac runs nix-darwin's tailscaled unless it runs the app, and its activation sets
+              # and checks the client through the CLI of whichever runs, the app's as its user.
+              ++ (
+                let
+                  daemon = eval example "laptop" "darwin" { fleetModel.tailscale.realize = true; };
+                  app = eval (lib.recursiveUpdate example {
+                    hosts.laptop.tailscale.app = true;
+                  }) "laptop" "darwin" { fleetModel.tailscale.realize = true; };
+                  runs =
+                    c:
+                    lib.last (
+                      lib.splitString "tailscale-set.py " (lib.trim c.system.activationScripts.postActivation.text)
+                    );
+                in
+                expect "the realized laptop's failures" (failed daemon) [ ]
+                ++ expect "the realized laptop's tailscaled" daemon.services.tailscale.enable true
+                ++
+                  expect "what the realized laptop's activation runs" (lib.tail (lib.splitString " " (runs daemon)))
+                    [
+                      "root"
+                      "${pkgs.tailscale}/bin/tailscale"
+                    ]
+                ++ expect "the realized app's failures" (failed app) [ ]
+                ++ expect "the realized app's tailscaled" app.services.tailscale.enable false
+                ++ expect "what the realized app's activation runs" (lib.tail (lib.splitString " " (runs app))) [
+                  "alex"
+                  "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+                ]
+              );
           in
           pkgs.runCommand "realizer-tailscale" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then

@@ -2,8 +2,9 @@
 # sops-nix secret (templates read those too), or a key a module reads outside sops-nix and adds to
 # `fleetModel.secrets.observed`, such as a decryption at runtime or a grant that lets a service read every
 # key below a prefix. It also refuses a secret read from a file that is neither one of the fleet's
-# secrets files nor the host's copy of one, and, where ./nixos/secrets.nix realizes the host's secrets,
-# sops-nix decrypting with anything but the host's SSH host key, or from anything but its copies.
+# secrets files nor the host's copy of one, and, where ./nixos/secrets.nix or ./darwin/secrets.nix
+# realizes the host's secrets, sops-nix decrypting with anything but the host's SSH host key, or from
+# anything but its copies.
 #
 # Which keys a copy holds and whom it is encrypted to, the repository checks against fleet.json (the
 # copies are encrypted, so evaluation can't read them); sops-nix's own check at build time fails a secret
@@ -50,7 +51,7 @@ in
     realize = mkOption {
       type = types.bool;
       default = false;
-      description = "Decrypt the host's secrets from its copies with its SSH host key (./nixos/secrets.nix), instead of only checking them.";
+      description = "Decrypt the host's secrets from its copies with its SSH host key (./nixos/secrets.nix, ./darwin/secrets.nix), instead of only checking them.";
     };
     identity = mkOption {
       type = types.str;
@@ -133,10 +134,10 @@ in
         # With sshKeyFile, sops-nix decrypts with that key alone and skips keyFile and sshKeyPaths
         # (sops-install-secrets' main.go); the rest must not add keys of their own. sops also reads keys
         # from variables of its own, from ~/.ssh and from its user configuration directory: sops-nix sets
-        # HOME to /var/empty itself in the activation script, so nothing in sops' environment may set
-        # those, and its systemd units, which skip that, stay off: sops-nix makes them for
-        # `useSystemdActivation`, and for the secrets users need when systemd-sysusers or userborn
-        # makes the users.
+        # HOME to /var/empty itself in NixOS's activation script, and ./darwin/secrets.nix in sops'
+        # environment, so nothing else there may set those, and NixOS's systemd units, which skip that,
+        # stay off: sops-nix makes them for `useSystemdActivation`, and for the secrets users need when
+        # systemd-sysusers or userborn makes the users.
         {
           assertion =
             config.sops.age.sshKeyFile == cfg.identity
@@ -144,16 +145,16 @@ in
             && config.sops.gnupg.sshKeyPaths == [ ]
             && config.sops.gnupg.home == null
             && config.sops.age.sshKeyCmd == null
-            && !(config.systemd.services ? sops-install-secrets)
-            && !(config.systemd.services ? sops-install-secrets-for-users)
+            && !((config.systemd.services or { }) ? sops-install-secrets)
+            && !((config.systemd.services or { }) ? sops-install-secrets-for-users)
             && !lib.any (
               name:
               lib.hasPrefix "SOPS_" name
               || lib.elem name [
                 "GNUPGHOME"
-                "HOME"
                 "XDG_CONFIG_HOME"
               ]
+              || (name == "HOME" && config.sops.environment.HOME != "/var/empty")
             ) (lib.attrNames config.sops.environment);
           message = "fleet.json: ${host}'s sops-nix decrypts with other keys than its SSH host key ${cfg.identity}";
         }

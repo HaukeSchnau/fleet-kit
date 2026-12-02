@@ -3,7 +3,7 @@
 import type { Budget, FleetInput, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
   Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
-  ResolvedRoute, ResolvedState, Slice, SshPeer,
+  ResolvedRoute, ResolvedSecrets, ResolvedState, Slice, SshPeer,
 } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
@@ -54,6 +54,13 @@ const healthPerHost = (s: Service): Record<string, ServiceHealth | undefined> | 
     : undefined
 const secretsOn = (s: Service, host: string): string[] =>
   (s.secrets ?? []).flatMap((e) => (typeof e === "string" ? [e] : e.hosts.includes(host) ? [e.name] : [])).map((n) => n.replaceAll("{host}", host))
+/** A secret reference's file, by name (undefined for the default one), and its key or prefix. */
+export const secretRef = (ref: string): { file?: string; key: string } => {
+  const m = /^([^:/]+):(.*)$/.exec(ref)
+  return m ? { file: m[1], key: m[2] } : { key: ref }
+}
+/** A sops key: segments of letters, digits and `._-` between slashes; a prefix ends in one. */
+const secretKey = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/?$/
 /** What a host's Nix builds without emulation: its system, and on x86_64-linux also i686-linux. */
 const nixSystems = (system: string): string[] => (system === "x86_64-linux" ? [system, "i686-linux"] : [system])
 /** A Nix signing key as trusted-public-keys has it. */
@@ -162,6 +169,11 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       secrets: [], health: { units: (h.health?.units ?? []).map((unit) => ({ unit })), http: [] },
     }
     for (const st of state) backUp(hosts[name].backup, st)
+    for (const sec of new Set((h.secrets ?? []).map((n) => n.replaceAll("{host}", name)))) {
+      realizers[`secret:${sec}`] = "nix"
+      edge("reads", `host:${name}`, `secret:${sec}`, false)
+      hosts[name].secrets.push(sec)
+    }
   }
 
   // Instances
@@ -517,6 +529,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     else (served.nix.serves ??= []).push({ cache: name, url: c.url, publishers: c.publishers })
   }
 
+  const secrets = resolveSecrets(input, hosts, hostNames, find)
+
   checkRoutes(hosts, instances, find)
   checkHealth(hosts, find)
   checkCapacity(hosts, instances, find)
@@ -556,6 +570,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     repositories: [...new Set(input.repositories ?? [])].sort(),
     keys: Object.fromEntries(Object.entries(keys).sort(byId).map(([n, k]) => [n, { publicKey: k.publicKey, heldOn: [...k.heldOn].sort(), purpose: k.purpose }])),
     caches,
+    ...(secrets && { secrets }),
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,
@@ -563,6 +578,54 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
 }
 
 type Find = (check: string, severity: Finding["severity"], subject: string, message: string, key?: string) => void
+
+/**
+ * The fleet's secrets files and, for each host that reads secrets, its copy of each file it reads from:
+ * the keys it and its instances declare there, encrypted to the file's recipients and the host's SSH
+ * host key. Whether a key exists is the repository's to check (the files are encrypted), not the build's.
+ */
+function resolveSecrets(input: FleetInput, hosts: Record<string, ResolvedHost>, hostNames: string[], find: Find): ResolvedSecrets | undefined {
+  const s = input.secrets
+  if (!s) return undefined
+  const fileNames = Object.keys(s.files).sort()
+  const recipientNames = Object.keys(s.recipients).sort()
+  for (const [name, r] of Object.entries(s.recipients).sort(byId)) {
+    if (!/^age1[02-9ac-hj-np-z]{58}$/.test(r.age)) find("secrets", "error", `recipient:${name}`, `age isn't an age recipient, "age1" and 58 more characters`, "age")
+    for (const h of r.heldOn) if (!hostNames.includes(h)) find("references", "error", `recipient:${name}`, `heldOn "${h}" names nothing`, `heldOn:${h}`)
+  }
+  for (const [name, f] of Object.entries(s.files).sort(byId)) {
+    if (!f.recipients.length) find("secrets", "error", `secrets:${name}`, "no one may decrypt the file, so no one can edit it or make its copies", "recipients")
+    for (const r of f.recipients) if (!recipientNames.includes(r)) find("references", "error", `secrets:${name}`, `recipient "${r}" names nothing`, `recipient:${r}`)
+  }
+  if (!fileNames.includes(s.default)) find("references", "error", "secrets", `default "${s.default}" names no secrets file`, "default")
+  const ages = (file: string) => s.files[file].recipients.filter((r) => recipientNames.includes(r)).map((r) => s.recipients[r].age)
+  for (const [name, h] of Object.entries(hosts)) {
+    if (!h.secrets.length) continue
+    const subject = `host:${name}`
+    const byFile: Record<string, string[]> = {}
+    for (const ref of h.secrets) {
+      const { file = s.default, key } = secretRef(ref)
+      // A default that names no file is its own finding.
+      if (file === s.default && !fileNames.includes(file)) continue
+      if (!fileNames.includes(file)) find("secrets", "error", subject, `${ref} names the secrets file "${file}", which the fleet doesn't have`, ref)
+      else if (!secretKey.test(key)) find("secrets", "error", subject, `${ref} isn't a sops key: segments of letters, digits and ._- between slashes`, ref)
+      else (byFile[file] ??= []).includes(key) || byFile[file].push(key)
+    }
+    const hostKey = h.ssh.hostKey
+    if (!hostKey) {
+      find("secrets", "error", subject, `${name} reads secrets but declares no ssh.hostKey, which its copies are encrypted to`, "hostKey")
+      continue
+    }
+    h.secretFiles = Object.fromEntries(Object.entries(byFile).sort(byId).map(([file, keys]) => [file, {
+      path: `${s.copies}/${name}/${file}.json`, keys: keys.sort(), recipients: [...ages(file), hostKey],
+    }]))
+  }
+  return {
+    default: s.default, copies: s.copies,
+    files: Object.fromEntries(Object.entries(s.files).sort(byId).map(([n, f]) => [n, { path: f.path, recipients: [...f.recipients] }])),
+    recipients: Object.fromEntries(Object.entries(s.recipients).sort(byId).map(([n, r]) => [n, { age: r.age, heldOn: [...r.heldOn].sort(), purpose: r.purpose }])),
+  }
+}
 
 function checkRoutes(hosts: Record<string, ResolvedHost>, instances: Record<string, Instance>, find: Find) {
   const seen = new Map<string, string>()

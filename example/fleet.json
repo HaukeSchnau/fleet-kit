@@ -21,7 +21,7 @@
   },
   "coverage": {
     "manual": 4,
-    "nix": 37,
+    "nix": 38,
     "runtime": 1,
     "stack": 2
   },
@@ -340,6 +340,12 @@
       "from": "forge@core",
       "kind": "reads",
       "to": "secret:forge/admin-token"
+    },
+    {
+      "derived": false,
+      "from": "host:edge",
+      "kind": "reads",
+      "to": "secret:backup/edge/password"
     },
     {
       "derived": false,
@@ -725,6 +731,18 @@
           "visibility": "tailnet"
         }
       ],
+      "secretFiles": {
+        "secrets": {
+          "keys": [
+            "forge/admin-token"
+          ],
+          "path": "example/secrets/hosts/core/secrets.json",
+          "recipients": [
+            "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMNlATpf4jG100dJSK2MG5VEHuSpIAU9GpJOmIKtg1RX"
+          ]
+        }
+      },
       "secrets": [
         "forge/admin-token"
       ],
@@ -950,6 +968,19 @@
           "visibility": "tailnet"
         }
       ],
+      "secretFiles": {
+        "secrets": {
+          "keys": [
+            "agents/model-key",
+            "ci/agent-token"
+          ],
+          "path": "example/secrets/hosts/desk/secrets.json",
+          "recipients": [
+            "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCb3Pb+vC/50guNIgSm+FpnxqFF9uMOzFKoD2D/K3Ov"
+          ]
+        }
+      },
       "secrets": [
         "agents/model-key",
         "ci/agent-token"
@@ -1202,7 +1233,23 @@
           "visibility": "public"
         }
       ],
+      "secretFiles": {
+        "secrets": {
+          "keys": [
+            "backup/edge/password",
+            "ci/agent-token",
+            "ci/forge-token",
+            "ci/webhook-secret"
+          ],
+          "path": "example/secrets/hosts/edge/secrets.json",
+          "recipients": [
+            "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFYlTVE3S0LPBhs2KFC+ULG/HlrsLvg8CZDhPNsU4dKF"
+          ]
+        }
+      },
       "secrets": [
+        "backup/edge/password",
         "ci/agent-token",
         "ci/forge-token",
         "ci/webhook-secret"
@@ -1758,6 +1805,27 @@
     "fleet",
     "website"
   ],
+  "secrets": {
+    "copies": "example/secrets/hosts",
+    "default": "secrets",
+    "files": {
+      "secrets": {
+        "path": "example/secrets/secrets.yaml",
+        "recipients": [
+          "alex"
+        ]
+      }
+    },
+    "recipients": {
+      "alex": {
+        "age": "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+        "heldOn": [
+          "laptop"
+        ],
+        "purpose": "Alex's own age key, which decrypts every secret and makes the hosts' copies"
+      }
+    }
+  },
   "version": 1,
   "zone": "example.net"
 }

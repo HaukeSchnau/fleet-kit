@@ -33,13 +33,15 @@ needs only `typescript`.
 | `model/types.ts` | What a fleet's author writes |
 | `model/resolved.ts` | `fleet.json`, what the build writes |
 | `model/build.ts` | The build and its checks |
+| `model/secrets.ts` | The creation rules sops encrypts the secrets with, and the check of the secrets files and the hosts' copies against `fleet.json` |
 | `generators/` | Views of the resolved fleet, their D2, and a map of hosts, services, externals and repositories that work items can point at |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, its Nix, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
-| `realizers/darwin/` | nix-darwin modules that compare a Mac's SSH and Nix with its entry, without changing them |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its budgets as systemd slices, its backup, its SSH, its Nix, its secrets, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
+| `realizers/darwin/` | nix-darwin modules that compare a Mac's SSH, Nix and secrets with its entry, without changing them |
 | `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/nixos/sshd-check.py` while they build |
 | `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |
+| `realizers/secrets-check.nix` | The secrets check both of them use |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
 
 ## Writing a fleet
@@ -128,6 +130,29 @@ system's build also runs `realizers/nixos/nix-conf-check.py`, which asks Nix (`n
 the generated `nix.conf` and machines file amount to and fails on what differs. What a host's modules
 publish outside Nix's options, such as a command that copies builds into a cache, they add to
 `fleetModel.nix.observed.publishes`.
+
+Which secrets each host gets is data too. The fleet's `secrets` names the sops files people edit, each
+with the age keys that may decrypt all of it (`recipients`), and the file a key without a file's name
+is in (`default`). A host's `secrets`, and a service's on each of its hosts, name the keys it reads:
+`<key>`, or `<file>:<key>` in another file, where a key that ends in `/` stands for every key below
+it, such as the keys a grant lets a service read. The build gives each host that reads secrets a copy
+of each file it reads from (`hosts.<host>.secretFiles`), `<copies>/<host>/<file>.json`, holding only
+those keys and encrypted to the file's recipients and the host's SSH host key, which sops takes as an
+age recipient; so no other host's host key decrypts it, while the file's recipients still decrypt every
+copy. `model/secrets.ts` writes the creation rules sops
+encrypts the files and copies with, and checks the repository: each file's recipients and each copy's
+keys and recipients against `fleet.json`, a key a host reads that its file lacks, and, by each file's
+SHA-256 in `<copies>/sources.json`, a file that changed since its copies were made. Making the copies
+takes a key that decrypts the files, so it is the fleet's own tool's job (`example/build.ts` checks
+the example's made-up files).
+
+Where `fleetModel.secrets.realize` is on, the NixOS realizer points sops-nix at the host's copies and
+has it decrypt with the host's SSH host key alone (`sops.age.sshKeyFile`); a module that names a
+secrets file itself takes it from `fleetModel.secrets.sopsFiles`. On every host, realized or not and
+on a Mac too, the check refuses a host whose sops-nix secrets (and the templates that use them) read a
+key the model doesn't give it, or read from a file that is neither one of the fleet's nor the host's
+copy. What a host's modules decrypt outside sops-nix, such as a key a service decrypts at runtime or a
+grant's prefix, they add to `fleetModel.secrets.observed`.
 
 The build reports findings as errors and warnings. Its `accepted` option takes the ids of errors
 you know about and accept for now, each with a reason.

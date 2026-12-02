@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 13, 2026-12-02
+
+- feat(secrets): each host reads only its own copy of the secrets its model declares
+
 ## Snapshot 12, 2026-12-01
 
 - feat(nix): how each host's Nix gets and builds things comes from the fleet model

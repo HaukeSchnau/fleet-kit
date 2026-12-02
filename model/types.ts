@@ -176,6 +176,43 @@ export interface HostNix<H extends string = string> {
   publishes?: { cache: string; key: string }
 }
 
+/**
+ * A sops key a host or service reads: `<key>` in the fleet's default secrets file, or `<file>:<key>` in
+ * another one. A key that ends in `/` stands for every key below it, such as the keys a grant may read.
+ */
+export type SecretRef = string
+
+/** An age key that may decrypt every key of the secrets files that name it. */
+export interface Recipient<H extends string = string> {
+  /** "age1…". */
+  age: string
+  /** The hosts that hold the private half. */
+  heldOn: H[]
+  purpose: string
+}
+
+/** A sops file the fleet's secrets live in, which people edit. Hosts read copies of it, never the file. */
+export interface SecretsFile {
+  /** Repository path. */
+  path: string
+  /** Who may decrypt every key in it, by name in `recipients`. The copies are encrypted to them too. */
+  recipients: string[]
+}
+
+/**
+ * Where the fleet's secrets live and who may decrypt them. Each host that reads secrets gets a copy of
+ * each file it reads from, `<copies>/<host>/<file>.json`, with only the keys it and its services
+ * declare, encrypted to the file's recipients and to the host's SSH host key.
+ */
+export interface Secrets<H extends string = string> {
+  recipients: Record<string, Recipient<H>>
+  files: Record<string, SecretsFile>
+  /** The file a reference without `<file>:` names. */
+  default: string
+  /** Repository directory of the hosts' copies. */
+  copies: string
+}
+
 export interface Host<N extends string = string> {
   platform: Platform
   system: System
@@ -206,6 +243,8 @@ export interface Host<N extends string = string> {
   health?: Health
   /** State no service owns, such as host keys and home directories. */
   state?: Record<string, State>
+  /** sops keys the host itself reads, beside its services': its accounts', its backup's, its users' homes'. */
+  secrets?: SecretRef[]
   manual?: Manual[]
 }
 
@@ -312,9 +351,9 @@ export interface Service<H extends string = string> {
   routes?: Record<string, Route<H>>
   endpoints?: Record<string, Endpoint>
   state?: Record<string, State>
-  /** sops keys the service reads. `{host}` in a name becomes the instance's host; an object limits
-   *  a key to some of the service's hosts. */
-  secrets?: (string | { name: string; hosts: H[] })[]
+  /** sops keys the service reads (SecretRef). `{host}` in a name becomes the instance's host; an object
+   *  limits a key to some of the service's hosts. */
+  secrets?: (SecretRef | { name: SecretRef; hosts: H[] })[]
   /** What this service connects to: other services by name, or externals as `ext:<name>`.
    *  The direction matters: an agent that dials its controller uses the controller. */
   uses?: string[]
@@ -351,6 +390,8 @@ export interface FleetInput<H extends string = string> {
   keys?: Record<string, Key<H>>
   /** Binary caches hosts substitute from or publish into, by name. */
   caches?: Record<string, Cache>
+  /** Where the secrets hosts and services read live. Without it, their `secrets` are names only. */
+  secrets?: Secrets<H>
   /** People and accounts whose names must never reach the public tree; the leak guard reads them. */
   identities?: string[]
 }

@@ -13,7 +13,7 @@ export const views = {
   dependencies: { question: "What does each service connect to?", edges: ["uses"], groupByHost: true },
   data: { question: "Where does state live, and where does it get backed up?", edges: ["storesIn", "backedUpTo"], groupByHost: true },
   network: { question: "Which networks connect which machines?", edges: ["memberOf", "hostedBy", "provides"], groupByHost: false },
-  secrets: { question: "Which instance reads which secret?", edges: ["reads"], groupByHost: false },
+  secrets: { question: "Which host or instance reads which secret?", edges: ["reads"], groupByHost: false },
   access: { question: "Which host's keys log in as whom where, over SSH?", edges: ["logsIn"], groupByHost: false },
   builds: { question: "Which host sends its Nix builds where, and which publishes into a cache?", edges: ["buildsOn", "publishesTo"], groupByHost: false },
 } satisfies Record<string, View>

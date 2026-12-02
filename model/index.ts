@@ -1,6 +1,6 @@
 export type * from "./types.ts"
 export type * from "./resolved.ts"
-export { build, bytes, gib, type Acceptance, type BuildOptions } from "./build.ts"
+export { build, bytes, gib, secretRef, type Acceptance, type BuildOptions } from "./build.ts"
 export { stableJSON } from "./json.ts"
 import type { Host, Service } from "./types.ts"
 

@@ -26,6 +26,8 @@ const all = hosts({
     networks: { internet: { publicIngress: true }, tailnet: { address: "100.64.0.1" } },
     budgets: { ci: { memory: "3G", each: "1G" } },
     state: { "ssh-host-keys": { path: "/etc/ssh", backup: "daily" } },
+    // Its backup's repository password.
+    secrets: ["backup/{host}/password"],
   },
   core: {
     platform: "nixos",

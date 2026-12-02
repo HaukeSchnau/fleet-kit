@@ -31,6 +31,19 @@ export default {
       service: "cache",
     },
   },
+  // The file Alex edits; each host reads a copy with only its own keys (example/secrets/hosts).
+  secrets: {
+    recipients: {
+      alex: {
+        age: "age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq",
+        heldOn: ["laptop"],
+        purpose: "Alex's own age key, which decrypts every secret and makes the hosts' copies",
+      },
+    },
+    files: { secrets: { path: "example/secrets/secrets.yaml", recipients: ["alex"] } },
+    default: "secrets",
+    copies: "example/secrets/hosts",
+  },
   keys: {
     alex: {
       publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIORNdFv2kPr7nRXR8pprYDKaExWDt3q8JJnakoJwVZIo alex",

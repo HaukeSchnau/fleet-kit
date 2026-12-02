@@ -56,10 +56,12 @@
       });
 
       checks = forAll (pkgs: {
-        # Types, the build's tests, and an example/fleet.json that is fresh and has no errors.
+        # Types, the build's tests, and an example/fleet.json that is fresh and has no errors, with
+        # secrets files and copies that match it.
         lint = inSource pkgs "fleet-kit-lint" [ pkgs.nodejs pkgs.typescript ] ''
           tsc -p .
           node model/build-test.ts
+          node model/secrets-test.ts
           node example/build.ts --check
           touch $out
         '';
@@ -1036,6 +1038,173 @@
               }) "trusts the users";
           in
           pkgs.runCommand "realizer-nix" { problems = lib.concatStringsSep "\n" problems; } ''
+            if [[ -n "$problems" ]]; then
+              printf '%s\n' "$problems" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
+        # The secrets realizer points sops-nix at the host's copy with its SSH host key, and the check
+        # refuses a key, a file or a decryption key the model doesn't give the host.
+        realizer-secrets =
+          let
+            inherit (lib) mkOption types;
+            nullOrStr = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+            };
+            # The sops-nix and NixOS options the realizer and the check use.
+            stubs =
+              { config, ... }:
+              {
+                options = {
+                  sops = {
+                    defaultSopsFile = mkOption { type = types.either types.str types.path; };
+                    defaultSopsFormat = mkOption { default = "yaml"; };
+                    secrets = mkOption {
+                      default = { };
+                      type = types.attrsOf (
+                        types.submodule (
+                          { name, ... }:
+                          {
+                            options = {
+                              key = mkOption { default = name; };
+                              sopsFile = mkOption {
+                                type = types.either types.str types.path;
+                                default = config.sops.defaultSopsFile;
+                              };
+                            };
+                          }
+                        )
+                      );
+                    };
+                    age = {
+                      keyFile = nullOrStr;
+                      sshKeyFile = nullOrStr;
+                      sshKeyCmd = nullOrStr;
+                      sshKeyPaths = mkOption { default = [ "/etc/ssh/ssh_host_ed25519_key" ]; };
+                    };
+                    gnupg = {
+                      home = nullOrStr;
+                      sshKeyPaths = mkOption { default = [ ]; };
+                    };
+                    environment = mkOption { default = { }; };
+                  };
+                  systemd.services = mkOption {
+                    type = types.attrsOf types.anything;
+                    default = { };
+                  };
+                  services.openssh.hostKeys = mkOption {
+                    default = [
+                      {
+                        type = "ed25519";
+                        path = "/etc/ssh/ssh_host_ed25519_key";
+                      }
+                    ];
+                  };
+                  assertions = mkOption { type = types.listOf types.attrs; };
+                };
+                # What the host's own modules set before the realizer runs: the file people edit.
+                config.sops.defaultSopsFile = lib.mkDefault ./example/secrets/secrets.yaml;
+              };
+            eval =
+              host: platform: extra:
+              (lib.evalModules {
+                modules = [
+                  ./realizers/model.nix
+                  ./realizers/${platform}/secrets.nix
+                  stubs
+                  {
+                    fleetModel = {
+                      resolved = example;
+                      inherit host;
+                      secrets.root = ./.;
+                    };
+                  }
+                  extra
+                ];
+              }).config;
+            failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
+            realized =
+              host: extra:
+              eval host "nixos" {
+                imports = [ extra ];
+                fleetModel.secrets.realize = true;
+              };
+            # edge's modules read its own keys: its backup's password and the CI's.
+            edgeReads.sops.secrets = {
+              backup-password.key = "backup/edge/password";
+              "ci/forge-token" = { };
+              "ci/webhook-secret" = { };
+              "ci/agent-token" = { };
+            };
+            edge = realized "edge" edgeReads;
+            expect =
+              name: got: want:
+              lib.optional (got != want) "${name} is ${builtins.toJSON got}, expected ${builtins.toJSON want}";
+            refuses =
+              name: c: message:
+              lib.optional (
+                !(lib.any (m: lib.hasInfix message m) (failed c))
+              ) "${name} passed or reads ${toString (failed c)}";
+            problems =
+              expect "edge's failures" (failed edge) [ ]
+              ++ expect "edge's file" edge.sops.defaultSopsFile ./example/secrets/hosts/edge/secrets.json
+              ++ expect "edge's format" edge.sops.defaultSopsFormat "json"
+              ++
+                expect "edge's keys"
+                  [ edge.sops.age.sshKeyFile edge.sops.age.sshKeyPaths ]
+                  [
+                    "/etc/ssh/ssh_host_ed25519_key"
+                    [ ]
+                  ]
+              ++ expect "core's failures, reading the file people edit" (failed (
+                eval "core" "nixos" { sops.secrets."forge/admin-token" = { }; }
+              )) [ ]
+              ++ refuses "edge reading core's key" (realized "edge" {
+                imports = [ edgeReads ];
+                sops.secrets."forge/admin-token" = { };
+              }) "reads forge/admin-token (sops secret forge/admin-token), which the model doesn't give it"
+              ++ refuses "edge reading the file people edit" (realized "edge" {
+                sops.secrets."ci/agent-token".sopsFile = ./example/secrets/secrets.yaml;
+              }) "which is not one of the host's copies"
+              ++ refuses "core reading edge's key" (eval "core" "nixos" {
+                sops.secrets."ci/agent-token" = { };
+              }) "reads ci/agent-token"
+              ++ refuses "edge decrypting with another key too" (realized "edge" {
+                sops.gnupg.sshKeyPaths = [ "/etc/ssh/ssh_host_rsa_key" ];
+              }) "decrypts with other keys than its SSH host key"
+              ++ refuses "edge with a key file in sops' environment" (realized "edge" {
+                sops.environment.SOPS_AGE_KEY_FILE = "/etc/sops/age/keys.txt";
+              }) "decrypts with other keys than its SSH host key"
+              ++ refuses "edge with another configuration directory for sops" (realized "edge" {
+                sops.environment.XDG_CONFIG_HOME = "/etc";
+              }) "decrypts with other keys than its SSH host key"
+              ++ refuses "edge installing its users' secrets from a systemd unit" (realized "edge" {
+                systemd.services.sops-install-secrets-for-users = { };
+              }) "decrypts with other keys than its SSH host key"
+              ++ refuses "edge without an ed25519 host key" (realized "edge" {
+                services.openssh.hostKeys = [
+                  {
+                    type = "rsa";
+                    path = "/etc/ssh/ssh_host_rsa_key";
+                  }
+                ];
+              }) "isn't one of sshd's ed25519 host keys"
+              ++ refuses "a grant over every CI key on edge" (realized "edge" {
+                fleetModel.secrets.observed = [
+                  {
+                    by = "a grant";
+                    key = "ci/";
+                  }
+                ];
+              }) "reads ci/ (a grant)"
+              ++ refuses "the laptop reading a key" (eval "laptop" "darwin" {
+                sops.secrets."ci/agent-token" = { };
+              }) "reads ci/agent-token";
+          in
+          pkgs.runCommand "realizer-secrets" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then
               printf '%s\n' "$problems" >&2
               exit 1

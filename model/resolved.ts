@@ -18,6 +18,8 @@ export interface ResolvedFleet {
   keys: Record<string, { publicKey: string; heldOn: string[]; purpose: string }>
   /** Binary caches, by name. */
   caches: Record<string, ResolvedCache>
+  /** Where the secrets live and who may decrypt them; absent when the fleet declares none. */
+  secrets?: ResolvedSecrets
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>
@@ -50,7 +52,10 @@ export interface ResolvedHost {
   state: ResolvedState[]
   /** What the host's backup takes, from its own state and its instances'. */
   backup: HostBackup
+  /** The sops keys the host and its instances read, as they declare them (SecretRef), `{host}` filled in. */
   secrets: string[]
+  /** The host's copy of each secrets file it reads from, by file; absent when it reads none. */
+  secretFiles?: Record<string, SecretsCopy>
   /** What decides whether a switch succeeded: the probes of the host's deploy. */
   health: {
     /** Units that must be active; `instance` declares the unit, or the host does when it's absent. */
@@ -58,6 +63,26 @@ export interface ResolvedHost {
     /** URLs that must answer 2xx. */
     http: { instance: string; url: string }[]
   }
+}
+
+export interface ResolvedSecrets {
+  /** The file a reference without `<file>:` names. */
+  default: string
+  /** Repository directory of the hosts' copies. */
+  copies: string
+  /** The files people edit, by name: the repository path and who may decrypt every key, by name. */
+  files: Record<string, { path: string; recipients: string[] }>
+  recipients: Record<string, { age: string; heldOn: string[]; purpose: string }>
+}
+
+/** A host's copy of a secrets file: the keys it reads from the file and whom it is encrypted to. */
+export interface SecretsCopy {
+  /** Repository path, `<copies>/<host>/<file>.json`. */
+  path: string
+  /** Keys in the file, as declared: a key, or a prefix ending in `/` for every key below it. */
+  keys: string[]
+  /** The file's recipients' age keys, then the host's SSH host key, which sops takes as an age recipient. */
+  recipients: string[]
 }
 
 /** Who logs in to a host over SSH, and how its clients dial and pin the fleet's hosts. */

@@ -132,7 +132,8 @@ in
           message = "fleet.json: ${host}'s sops-nix reads ${toString config.sops.defaultSopsFile} by default, not its copy of ${fleet.default}";
         }
         # With sshKeyFile, sops-nix decrypts with that key alone and skips keyFile and sshKeyPaths
-        # (sops-install-secrets' main.go); the rest must not add keys of their own. sops also reads keys
+        # (sops-install-secrets' main.go); the rest must not add keys of their own. keyFile stays unset
+        # too: the host key is the only key on the host that opens its copies. sops also reads keys
         # from variables of its own, from ~/.ssh and from its user configuration directory: sops-nix sets
         # HOME to /var/empty itself in NixOS's activation script, and ./darwin/secrets.nix in sops'
         # environment, so nothing else there may set those, and NixOS's systemd units, which skip that,
@@ -141,6 +142,7 @@ in
         {
           assertion =
             config.sops.age.sshKeyFile == cfg.identity
+            && config.sops.age.keyFile == null
             && config.sops.age.sshKeyPaths == [ ]
             && config.sops.gnupg.sshKeyPaths == [ ]
             && config.sops.gnupg.home == null

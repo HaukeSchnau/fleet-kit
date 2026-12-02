@@ -1332,6 +1332,9 @@
               ++ refuses "edge decrypting with another key too" (realized "edge" {
                 sops.gnupg.sshKeyPaths = [ "/etc/ssh/ssh_host_rsa_key" ];
               }) "decrypts with other keys than its SSH host key"
+              ++ refuses "edge with an age key file too" (realized "edge" {
+                sops.age.keyFile = "/etc/sops/age/keys.txt";
+              }) "decrypts with other keys than its SSH host key"
               ++ refuses "edge with a key file in sops' environment" (realized "edge" {
                 sops.environment.SOPS_AGE_KEY_FILE = "/etc/sops/age/keys.txt";
               }) "decrypts with other keys than its SSH host key"

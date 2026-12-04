@@ -2,7 +2,7 @@
 
 import type { Budget, FleetInput, Grant, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
-  Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
+  Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedDns, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
   ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, TailnetTest,
 } from "./resolved.ts"
 
@@ -562,6 +562,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
   const tailnet = resolveTailnet(input, hosts, instances, caches, [...edges.values()], find)
 
   checkRoutes(hosts, instances, find)
+  const dns = resolveDns(input.zone, hosts, find)
   checkHealth(hosts, find)
   checkCapacity(hosts, instances, find)
   checkPower(input, instances, find)
@@ -602,6 +603,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     caches,
     ...(secrets && { secrets }),
     ...(tailnet && { tailnet }),
+    ...(dns && { dns }),
     edges: [...edges.values()].sort((a, b) => (`${a.kind} ${a.from} ${a.to}` < `${b.kind} ${b.from} ${b.to}` ? -1 : 1)),
     findings: findings.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     coverage,
@@ -834,6 +836,85 @@ function checkRoutes(hosts: Record<string, ResolvedHost>, instances: Record<stri
       if (r.visibility === "public" && !Object.values(h.networks).some((n) => n.publicIngress))
         find("routes", "error", r.instance, `${r.fqdn} is public, but ${name} takes no public traffic`, `${r.fqdn}:public`)
     }
+  }
+}
+
+/**
+ * Where public DNS sends each name the hosts serve in the zone (ResolvedDns). It holds only while every
+ * name resolves to the host that serves it: the ingress's names stay out of the domains and wildcards
+ * other hosts answer for, and only the ingress's names are public.
+ */
+function resolveDns(zone: string, hosts: Record<string, ResolvedHost>, find: Find): ResolvedDns | undefined {
+  const below = (name: string, domain: string) => name === domain || name.endsWith(`.${domain}`)
+  const relative = (name: string) => name.slice(0, -(zone.length + 1))
+  const ingresses = Object.keys(hosts).filter((name) => hosts[name].domain === zone).sort()
+  for (const name of ingresses.slice(1))
+    find("dns", "error", `host:${name}`, `${ingresses.join(" and ")} have the zone ${zone} as their domain; public DNS has one ingress`, "ingress")
+  const ingress = ingresses[0]
+  if (ingress === undefined || ingresses.length > 1) return undefined
+  // Without its tailnet address a host's names can't go anywhere; the fleet then has no zone view, and a
+  // realizer that syncs the zone refuses to.
+  let addressed = true
+  const address = (name: string) => {
+    const a = hosts[name].networks.tailnet?.address
+    if (a === undefined) addressed = false
+    return a ?? ""
+  }
+  const hostDomains: Record<string, string> = {}
+  const directAddresses: Record<string, string> = {}
+  // The domains each other host answers for: its own and its wildcard routes'.
+  const answered = new Map<string, string>()
+  const others = Object.entries(hosts).sort(byId).filter(([name]) => name !== ingress)
+  const ownDomain = (h: ResolvedHost) => (h.domain !== undefined && below(h.domain, zone) ? h.domain : undefined)
+  for (const [name, h] of others) {
+    const domains = new Set([ownDomain(h), ...h.routes.filter((r) => r.fqdn.startsWith("*.") && below(r.fqdn, zone)).map((r) => r.fqdn.slice(2))])
+    for (const d of domains) {
+      if (d === undefined) continue
+      const other = d === zone ? ingress : answered.get(d)
+      if (other) find("dns", "error", `host:${name}`, `${other} and ${name} both answer for *.${d}`, `${d}:duplicate`)
+      if (d === zone) continue
+      hostDomains[d] = address(name)
+      answered.set(d, name)
+    }
+  }
+  const owner = (fqdn: string) => [...answered].filter(([d]) => below(fqdn, d)).sort(([a], [b]) => b.length - a.length)[0]
+  for (const [name, h] of others)
+    for (const r of h.routes) {
+      if (!below(r.fqdn, zone)) continue
+      if (r.visibility === "public")
+        find("dns", "error", r.instance, `${r.fqdn} is public, but public DNS gives only ${ingress}'s names a public address`, `${r.fqdn}:public`)
+      // A name below the host's own domain goes through the domain's wildcard when no other domain is
+      // closer; every other name gets its own address.
+      const own = ownDomain(h)
+      const viaDomain = own !== undefined && r.fqdn !== own && below(r.fqdn, own) && owner(r.fqdn)?.[0] === own
+      if (!r.fqdn.startsWith("*.") && !viaDomain) directAddresses[r.fqdn] = address(name)
+    }
+  const routes: ResolvedDns["routes"] = []
+  const parents = new Set<string>()
+  for (const r of hosts[ingress].routes) {
+    if (!below(r.fqdn, zone)) continue
+    const wildcard = r.fqdn.startsWith("*.")
+    const name = wildcard ? r.fqdn.slice(2) : r.fqdn
+    const covering = owner(name)
+    if (covering)
+      find("dns", "error", r.instance, `${r.fqdn} is below ${covering[0]}, which public DNS sends to ${covering[1]}`, `${r.fqdn}:dns`)
+    if (wildcard) {
+      if (r.visibility === "public")
+        find("dns", "error", r.instance, `${r.fqdn} is public, but public DNS's wildcards answer with ${ingress}'s tailnet address; give each public name its route`, `${r.fqdn}:public`)
+      if (name !== zone) parents.add(relative(name))
+      continue
+    }
+    routes.push({ hostName: r.fqdn, visibility: r.visibility === "public" ? "public" : "tailnet" })
+    if (name !== zone && relative(name).includes(".")) parents.add(relative(name).slice(relative(name).indexOf(".") + 1))
+  }
+  const sorted = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).sort(byId))
+  const publicAddress = Object.values(hosts[ingress].networks).find((n) => n.publicIngress)?.address
+  const privateAddress = address(ingress)
+  if (!addressed) return undefined
+  return {
+    zone, ingress, ...(publicAddress !== undefined && { publicAddress }), privateAddress,
+    routes: routes.sort((a, b) => (a.hostName < b.hostName ? -1 : 1)), wildcardParents: [...parents].sort(),
+    hostDomains: sorted(hostDomains), directAddresses: sorted(directAddresses),
   }
 }
 

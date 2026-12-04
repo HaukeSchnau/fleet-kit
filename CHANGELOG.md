@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 25, 2026-12-04
+
+- feat(dns): public DNS comes from the fleet model's routes
+
 ## Snapshot 24, 2026-12-04
 
 - feat(nix): a host may publish every build into its cache from a post-build hook

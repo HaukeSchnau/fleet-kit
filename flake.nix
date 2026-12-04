@@ -88,6 +88,7 @@
           node model/build-test.ts
           node model/secrets-test.ts
           node model/tailnet-test.ts
+          node model/dns-test.ts
           node example/build.ts --check
           touch $out
         '';

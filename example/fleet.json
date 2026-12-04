@@ -25,6 +25,27 @@
     "runtime": 1,
     "stack": 2
   },
+  "dns": {
+    "directAddresses": {},
+    "hostDomains": {
+      "core.example.net": "100.64.0.2",
+      "desk.example.net": "100.64.0.3"
+    },
+    "ingress": "edge",
+    "privateAddress": "100.64.0.1",
+    "routes": [
+      {
+        "hostName": "ci.example.net",
+        "visibility": "tailnet"
+      },
+      {
+        "hostName": "www.example.net",
+        "visibility": "public"
+      }
+    ],
+    "wildcardParents": [],
+    "zone": "example.net"
+  },
   "edges": [
     {
       "derived": true,

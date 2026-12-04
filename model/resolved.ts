@@ -22,6 +22,8 @@ export interface ResolvedFleet {
   secrets?: ResolvedSecrets
   /** The tailnet's policy as far as it follows from the fleet; absent when Tailscale provisions no network. */
   tailnet?: ResolvedTailnet
+  /** Public DNS for the zone; absent when no host has the zone as its domain, or a host serving names in it has no tailnet address. */
+  dns?: ResolvedDns
   edges: Edge[]
   findings: Finding[]
   coverage: Record<Realizer, number>
@@ -88,6 +90,29 @@ export interface ResolvedTailscale {
   deviceId?: string
   /** A route on the host has its MagicDNS name, so its Caddy fetches the name's certificate from tailscaled. */
   certificate: boolean
+}
+
+/**
+ * Public DNS for the zone, from the routes. The ingress, the host whose domain is the zone, answers every
+ * name no other host does: its own names with its public address when they are public and its tailnet
+ * address otherwise, and the rest through the zone's wildcard with its tailnet address. Every other host
+ * gets its domain and its wildcard routes as wildcards, and its other names in the zone one by one, all
+ * with its tailnet address.
+ */
+export interface ResolvedDns {
+  zone: string
+  ingress: string
+  /** The ingress's address on the network it takes public traffic on, when it declares one. */
+  publicAddress?: string
+  privateAddress: string
+  /** The ingress's names in the zone, its wildcards left out. */
+  routes: { hostName: string; visibility: "public" | "tailnet" }[]
+  /** Names, relative to the zone, whose children the ingress serves: its wildcards' and its nested names' parents. */
+  wildcardParents: string[]
+  /** Domains another host answers for, its own and its wildcard routes', with its address. */
+  hostDomains: Record<string, string>
+  /** Another host's names in the zone that its domain's wildcard doesn't cover, with its address. */
+  directAddresses: Record<string, string>
 }
 
 /** The tailnet's policy, as far as it follows from the fleet. */

@@ -43,7 +43,7 @@ needs only `typescript`.
 | `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |
 | `realizers/secrets-check.nix` | The secrets check both of them use |
 | `example/` | A made-up fleet: `hosts.ts`, `fleet.ts`, a folder per service, and its `fleet.json` |
-| `modules/` | Nix modules that don't read `fleet.json`: `homeManagerModules.workspaceRepos`, which keeps a user's checkouts in step with an inventory, and `darwinModules.wireguardProfiles`, WireGuard profiles a Mac brings up by name (`modules/README.md`) |
+| `modules/` | Nix modules that don't read `fleet.json`: `homeManagerModules.workspaceRepos`, which keeps a user's checkouts in step with an inventory, `darwinModules.wireguardProfiles`, WireGuard profiles a Mac brings up by name, and `nixosModules.vdoRoot`, a disk laid out as an ESP and a VDO-backed XFS root (`modules/README.md`) |
 
 ## Writing a fleet
 

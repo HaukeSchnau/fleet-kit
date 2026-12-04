@@ -56,3 +56,22 @@ wg-quick files that sops-nix decrypts from `fullConfigs.<name>.secretKey` into
 `/run/secrets/wireguard/<name>.conf`, each brought up at boot by launchd when its `autostart` is
 on, and interfaces nix-darwin's `networking.wg-quick` already declares, named in
 `declarativeNames`. It needs sops-nix's nix-darwin module.
+
+## VDO root
+
+`nixosModules.vdoRoot` (`nixos/vdo-root.nix`) lays out one disk with disko, whose NixOS module it
+needs: a 1 GiB ESP and an LVM volume group `system`, whose VDO volume `system/root` carries XFS. VDO
+adds LZ4 compression and block deduplication below the filesystem. Set `vdoRoot.enable = true`,
+`vdoRoot.device` and `vdoRoot.virtualSize`, the volume's logical size: the disk's size times the
+savings you expect.
+
+disko has no VDO type, so a hook in the volume group creates the pool. The logical size is larger
+than the disk, so watch physical usage:
+
+```
+sudo vdostats --human-readable
+sudo lvs -o name,size,data_percent,vdo_saving_percent system
+```
+
+When physical usage gets high, add space to the physical volume (`pvresize`) and `lvextend` the
+`system/vdopool` LV online.

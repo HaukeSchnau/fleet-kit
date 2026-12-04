@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 26, 2026-12-04
+
+- chore(legacy): the NixOS base, backups, ingress and a VDO root disk move out of legacy/
+
 ## Snapshot 25, 2026-12-04
 
 - feat(dns): public DNS comes from the fleet model's routes

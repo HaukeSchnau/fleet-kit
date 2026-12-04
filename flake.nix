@@ -60,6 +60,7 @@
       # Nix modules beside the realizers that don't read fleet.json (modules/README.md).
       homeManagerModules.workspaceRepos = ./modules/home-manager/workspace-repos;
       darwinModules.wireguardProfiles = ./modules/darwin/wireguard-profiles.nix;
+      nixosModules.vdoRoot = ./modules/nixos/vdo-root.nix;
 
       packages = forAll (pkgs: {
         # Every view of the example as D2 and SVG. d2 lays out with ELK, which gives the same bytes

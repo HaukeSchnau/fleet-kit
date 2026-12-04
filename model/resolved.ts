@@ -210,8 +210,8 @@ export interface ResolvedNix {
   /** What its Nix builds itself: its system, and those its Nix builds besides without emulation. */
   systems: string[]
   builders: ResolvedBuilder[]
-  /** The cache it signs its builds for and publishes them into. */
-  publishes?: { cache: string; url: string; key: string }
+  /** The cache it signs its builds for and publishes them into; `onBuild` when every build goes there as it finishes. */
+  publishes?: { cache: string; url: string; key: string; onBuild?: true }
   /** The caches its instances serve, with the hosts that publish into them and the keys they sign with. */
   serves?: { cache: string; url: string; publishers: { host: string; key: string }[] }[]
 }

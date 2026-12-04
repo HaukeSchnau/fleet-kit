@@ -1109,7 +1109,7 @@
             "instance": "cache@desk",
             "keys": [
               {
-                "command": "receive",
+                "command": "receive edge",
                 "from": [
                   "100.64.0.1"
                 ],

@@ -2,8 +2,9 @@
 # substitutes from and the keys it trusts, its trusted users, how many builds it runs and with how many
 # cores, whether they may lock memory, its sandbox, the free space it keeps, its scheduled garbage
 # collection (the schedule stays the host's own), its features, the machines it sends builds to and how
-# long it waits for them to answer, and the key it signs builds with for the cache it publishes into.
-# Nothing changes until `fleetModel.nix.realize` turns it on.
+# long it waits for them to answer, the key it signs builds with for the cache it publishes into, and the
+# hook that queues every build for that cache when the model says so. Nothing changes until
+# `fleetModel.nix.realize` turns it on.
 #
 # Either way, a host whose Nix differs from the model fails while it evaluates (../nix-check.nix, and this
 # module for whether builds may lock memory), and ./nix-conf-check.py asks Nix what the generated nix.conf
@@ -34,6 +35,7 @@ let
     maxFree = model.maxFree or null;
     features = model.features or null;
     signing = lib.optional (model ? publishes) cfg.signingKeyFile;
+    hook = if model.publishes.onBuild or false then cfg.postBuildHook else "";
     builders = map (b: b // { keyFile = cfg.keyFiles.${b.key} or null; }) model.builders;
   };
   nixConfCheck =
@@ -121,7 +123,8 @@ in
       // lib.optionalAttrs (model ? minFree) { min-free = model.minFree; }
       // lib.optionalAttrs (model ? maxFree) { max-free = model.maxFree; }
       // lib.optionalAttrs (model ? features) { system-features = lib.mkForce model.features; }
-      // lib.optionalAttrs (model ? publishes) { secret-key-files = [ cfg.signingKeyFile ]; };
+      // lib.optionalAttrs (model ? publishes) { secret-key-files = [ cfg.signingKeyFile ]; }
+      // lib.optionalAttrs (model.publishes.onBuild or false) { post-build-hook = cfg.postBuildHook; };
 
       systemd.services.nix-daemon.serviceConfig = lib.mkIf (lockMemory != null) {
         LimitMEMLOCK = lockMemory;

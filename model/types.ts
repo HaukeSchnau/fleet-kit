@@ -119,6 +119,13 @@ export interface Cache {
   purpose: string
   /** The fleet's service that serves it, when the fleet runs it. Only such a cache takes what hosts publish. */
   service?: string
+  /**
+   * How hosts publish into it: they log in to its service's host as `login`, a login of the service whose
+   * keys the model gives it, one per host that publishes into the cache, each running `command <host>`, and
+   * with `fromPublisher` only from that host's addresses. Dropping a host's `publishes` takes away its way
+   * in with its key.
+   */
+  publish?: { login: string; command: string; fromPublisher?: boolean }
 }
 
 /** A machine a host sends builds to over SSH. */
@@ -185,8 +192,13 @@ export interface HostNix<H extends string = string> {
   /** Machines it sends builds to, as its machines file lists them. Nix picks among those that build a
    *  derivation by their load and speedFactor. */
   builders?: Builder<H>[]
-  /** The cache it publishes its builds into, by name, and the key it signs them with ("<name>:<base64>"). */
-  publishes?: { cache: string; key: string }
+  /**
+   * The cache it publishes its builds into, by name, the key it signs them with ("<name>:<base64>"), and
+   * `sshKey`, the fleet key it holds and logs in to the cache with: the cache's `publish.login` takes it.
+   * `onBuild`: a hook after every build queues the build for the cache, so no collection on the host loses
+   * a build the cache doesn't have yet. Without it, the host's jobs publish what they choose.
+   */
+  publishes?: { cache: string; key: string; sshKey: string; onBuild?: boolean }
 }
 
 /**

@@ -122,20 +122,27 @@ It also gives the accounts its daemon trusts, how many builds it runs at once an
 whether they run in Nix's sandbox, the free space below which Nix collects garbage while it builds,
 what the scheduled collection keeps, and the features its builds may require. Its `builders` are the
 machines it sends builds to: a fleet host, for some systems and features, as an account with a key.
-Its `publishes` names the cache it signs its builds for and copies them into. The build's `nix` check
-finds a builder that doesn't build the systems or features it is sent, an account that doesn't log in
-there or that its Nix doesn't trust, a key the client doesn't hold, a cache that nothing serves being
-published into, and, as an error, a builder that isn't a fleet host. Nix asks the substituters by the
+Its `publishes` names the cache it signs its builds for and copies them into, and with `onBuild` a hook
+after every build queues the build for that cache, so no collection on the host loses a build the cache
+doesn't have yet. The build's `nix` check finds a builder that doesn't build the systems or features it
+is sent, an account that doesn't log in there or that its Nix doesn't trust, a key the client doesn't
+hold, a cache that nothing serves being published into or that names no login to publish as, a
+publisher's `sshKey` it doesn't hold, and, as an error, a builder that isn't a fleet host. A cache's
+`publish.login` takes the `sshKey` of each host that publishes into it, running `publish.command
+<host>` (with `fromPublisher`, only from that host's addresses), and no other key, so dropping a host's
+`publishes` also takes away its way in. Nix asks the substituters by the
 priority each cache announces, their order breaking ties, and sends a build to the builder with the
 least load for its speed.
 
 Where `fleetModel.nix.realize` is on, the NixOS and nix-darwin realizers set all of that in place of their own
-defaults; where builds log in with a key, `fleetModel.nix.keyFiles` says where the host keeps it, and
-`fleetModel.nix.signingKeyFile` where its signing key is. When the scheduled collection runs stays the
+defaults; where builds log in with a key, `fleetModel.nix.keyFiles` says where the host keeps it,
+`fleetModel.nix.signingKeyFile` where its signing key is, and `fleetModel.nix.postBuildHook` the program
+that queues every build where the model says `onBuild`. When the scheduled collection runs stays the
 host's. On every host that declares `nix`, realized or not and on a Mac too, the check refuses a Nix
 that differs while the host evaluates: a substituter or trusted key the model doesn't declare, other
 trusted users or limits, a build machine other than the model's builders, and a host that signs its
-builds, runs a hook after each, or publishes into a cache other than the model says. It refuses raw
+builds, runs a hook after each other than the one that queues them, or publishes into a cache other
+than the model says. It refuses raw
 `nix.conf` lines (`nix.extraOptions`) and a `builders` setting, which it can't follow. On NixOS, and
 on a Mac it realizes, the system's build also runs `realizers/nixos/nix-conf-check.py`, which asks Nix (`nix config show`) what
 the generated `nix.conf` and machines file amount to and fails on what differs. What a host's modules

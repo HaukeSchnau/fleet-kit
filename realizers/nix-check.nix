@@ -2,8 +2,9 @@
 # trusted key the model doesn't declare, or one it declares missing; other trusted users, build limits,
 # free-space thresholds, sandbox or features; a build machine other than the model's builders, in their
 # order, with their systems, jobs, speed, features and account; a scheduled collection that keeps other
-# generations; and a host that signs its builds for a cache, or publishes into one, other than the model
-# says.
+# generations; a host that signs its builds for a cache, or publishes into one, other than the model
+# says; and a hook after each build other than the one that queues builds for the cache, where the model
+# says every build goes there.
 #
 # It reads Nix's own options, which NixOS and nix-darwin both have, and refuses raw nix.conf lines
 # (`nix.extraOptions`) and a `builders` setting, which it can't follow. On NixOS ./nixos/nix-conf-check.py
@@ -89,6 +90,7 @@ let
     lib.splitString "\n" config.nix.extraOptions
   );
   hook = setting "post-build-hook";
+  onBuild = model.publishes.onBuild or false;
   minFree = setting "min-free";
   maxFree = setting "max-free";
   check = assertion: message: {
@@ -102,6 +104,15 @@ in
       type = types.nullOr types.str;
       default = null;
       description = "The secret half of the key the host signs its builds with, when it publishes into a cache.";
+    };
+    postBuildHook = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = ''
+        The program Nix runs after each build, which queues the build for the cache, when the host
+        publishes every build it makes (fleet.json's `publishes.onBuild`). Nix stops starting builds
+        once it fails, and waits for it, so it only queues.
+      '';
     };
     keyFiles = mkOption {
       type = types.attrsOf types.str;
@@ -188,9 +199,14 @@ in
       (check (setting "builders" == null || (model.builders == [ ] && setting "builders" == ""))
         "sets builders to \"${toString (setting "builders")}\" itself, so it doesn't send builds to nix.buildMachines"
       )
+      (check (!onBuild || (cfg.postBuildHook != null && cfg.postBuildHook != ""))
+        "publishes every build into ${model.publishes.cache or "nothing"}; set fleetModel.nix.postBuildHook to the program that queues them"
+      )
       (check (
-        hook == null || hook == ""
-      ) "runs ${toString hook} after every build, which may copy it anywhere")
+        if onBuild then hook == cfg.postBuildHook else hook == null || hook == ""
+      ) "runs ${if hook == null || hook == "" then "nothing" else toString hook} after every build; fleet.json says it ${
+        if onBuild then "runs ${toString cfg.postBuildHook}, which queues it for ${model.publishes.cache}" else "runs nothing, which might copy it anywhere"
+      }")
       (check (!(model ? publishes) || cfg.signingKeyFile != null)
         "publishes into ${
           model.publishes.cache or "nothing"

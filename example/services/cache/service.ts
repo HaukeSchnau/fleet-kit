@@ -10,8 +10,9 @@ export default service({
   logins: {
     "cache-push": {
       purpose: "CI pushes what it built",
-      // The cache's module knows where its receiver is.
-      keys: [{ key: "ci-push", from: ["edge"], command: "receive" }],
+      // The builds cache grants each host that publishes into it its sshKey, running `receive <host>`, from
+      // that host only (fleet.ts); the cache's module knows where its receiver is.
+      keys: [],
     },
   },
 })

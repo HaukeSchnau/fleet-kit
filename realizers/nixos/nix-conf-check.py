@@ -9,7 +9,8 @@ semicolons.
 
 Usage: nix-conf-check.py <nix> <the system's etc directory> <expected.json>
 expected.json: {host, substituters, keys, trustedUsers, maxJobs ("auto" or a number), cores, sandbox,
-minFree, maxFree, features (null: not checked), signing (the key files it signs with), builders:
+minFree, maxFree, features (null: not checked), signing (the key files it signs with), hook (the
+post-build hook, "" for none), builders:
 [{address, port, program?, user, systems, maxJobs, speedFactor, features, keyFile (null: not checked),
 publicHostKey?}]}.
 """
@@ -151,7 +152,7 @@ def check(nix, etc, expected):
         if e["features"] is not None:
             differ("system-features", sorted(set(got["system-features"])), sorted(set(e["features"])))
         differ("secret-key-files", got["secret-key-files"], e["signing"])
-        differ("post-build-hook", got["post-build-hook"], "")
+        differ("post-build-hook", got["post-build-hook"], e["hook"])
 
         default = "@" + os.path.join(live, "machines")
         if got["builders"] not in ("", default):

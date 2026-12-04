@@ -44,6 +44,7 @@ EXPECTED = {
     "maxFree": None,
     "features": ["nixos-test", "benchmark", "big-parallel", "kvm"],
     "signing": ["/run/secrets/edge-signing-key"],
+    "hook": "",
     "builders": [
         {
             "address": "100.64.0.3", "port": 22, "user": "alex", "systems": ["x86_64-linux"], "maxJobs": 4,
@@ -65,6 +66,9 @@ CASES = [
     ("a free-space floor", "min-free = 1\n", None, {}, "min-free is 1"),
     ("a second signing key", "secret-key-files = /run/secrets/edge-signing-key /run/rogue\n", None, {}, "secret-key-files is"),
     ("a hook after each build", "post-build-hook = /run/upload\n", None, {}, "post-build-hook"),
+    ("the hook that queues every build", "post-build-hook = /run/queue\n", None, {"hook": "/run/queue"}, None),
+    ("another hook than the one that queues", "post-build-hook = /run/upload\n", None, {"hook": "/run/queue"}, "post-build-hook"),
+    ("no hook where one queues every build", "", None, {"hook": "/run/queue"}, "post-build-hook"),
     ("builders set by hand", "builders =\n", None, {}, "the build machines is []"),
     ("another file included", "!include /etc/nix/extra.conf\n", None, {}, "includes another file"),
     ("a pin with its comment", "", MACHINES.replace(b64(PIN), b64(f"{PIN} root@desk")), {}, None),

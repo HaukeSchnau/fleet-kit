@@ -22,7 +22,7 @@ const all = hosts({
     nix: {
       ...nix, maxJobs: 2, gc: { keep: "7d" }, features: [...x86, "gccarch-armv8-a"],
       builders: [{ host: "desk", systems: ["x86_64-linux"], maxJobs: 4, features: ["big-parallel"], user: "alex", key: "alex" }],
-      publishes: { cache: "builds", key: "edge-1:bWFkZS11cCBrZXkgdGhhdCBlZGdlIHNpZ25zIHdpdGg=" },
+      publishes: { cache: "builds", key: "edge-1:bWFkZS11cCBrZXkgdGhhdCBlZGdlIHNpZ25zIHdpdGg=", sshKey: "ci-push" },
     },
     resources: { cpu: 4, memory: "8G", reserve: "1G" },
     networks: { internet: { publicIngress: true }, tailnet: { address: "100.64.0.1" } },

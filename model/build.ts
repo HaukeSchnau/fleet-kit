@@ -1,6 +1,6 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
-import type { Budget, FleetInput, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
+import type { Budget, FleetInput, Grant, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
   Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
   ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, TailnetTest,
@@ -357,10 +357,18 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         find("ssh", "error", subject, `${login} logs in on ${name} for ${other.instance ?? name} already`, `${login}:duplicate`)
         continue
       }
-      if (!x.keys.length) find("ssh", "error", subject, `no key may log in as ${login} on ${name}`, `${login}:keys`)
+      // A cache's publish login takes the key of each host that publishes into the cache, and only those.
+      const publishes = instance === undefined ? [] : Object.entries(input.caches ?? {}).sort(byId)
+        .filter(([, c]) => c.service === instances[instance].service && c.publish?.login === login)
+      const derived: Grant[] = publishes.flatMap(([cache, c]) => Object.entries(input.hosts).sort(byId).flatMap(([p, ph]) =>
+        ph.nix?.publishes?.cache === cache && ph.nix.publishes.sshKey
+          ? [{ key: ph.nix.publishes.sshKey, command: `${c.publish!.command} ${p}`, ...(c.publish!.fromPublisher && { from: [p] }) }] : []))
+      if (publishes.length && x.keys.length)
+        find("ssh", "error", subject, `${login}'s keys are those of the hosts that publish into ${publishes.map(([c]) => c).join(" and ")}, so it declares none`, `${login}:keys`)
+      else if (!publishes.length && !x.keys.length) find("ssh", "error", subject, `no key may log in as ${login} on ${name}`, `${login}:keys`)
       if (x.command !== undefined && !x.command.trim()) find("ssh", "error", subject, `${login}'s command names nothing`, `${login}:command`)
       const grants: ResolvedGrant[] = []
-      for (const g of x.keys) {
+      for (const g of publishes.length ? derived : x.keys) {
         const { key, from, command } = typeof g === "string" ? { key: g, from: undefined, command: undefined } : g
         if (!ref("references", subject, "key", key, keyNames)) continue
         if (command !== undefined && !command.trim()) find("ssh", "error", subject, `${key}'s command for ${login} names nothing`, `${login}:${key}:command`)
@@ -522,9 +530,16 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       const c = caches[n.publishes.cache]
       if (!signingKey.test(n.publishes.key)) find("nix", "error", subject, `publishes.key isn't "<name>:<base64>", as trusted-public-keys has it`, "publishes:key")
       if (!c.instance) find("nix", "error", subject, `${name} publishes into ${n.publishes.cache}, which the fleet doesn't serve, so nothing there takes its builds`, "publishes")
-      else edge("publishesTo", `host:${name}`, c.instance, false)
+      else {
+        edge("publishesTo", `host:${name}`, c.instance, false)
+        const publish = input.caches?.[n.publishes.cache]?.publish
+        if (!publish || !hosts[instances[c.instance].host].ssh.logins.some((l) => l.instance === c.instance && l.name === publish.login))
+          find("nix", "error", subject, `${name} publishes into ${n.publishes.cache}, which names no login of ${c.instance}'s to publish as`, "publishes:login")
+        if (!keys[n.publishes.sshKey]?.heldOn.includes(name))
+          find("nix", "error", subject, `${name} publishes into ${n.publishes.cache} with ${n.publishes.sshKey}, which it doesn't hold`, "publishes:sshKey")
+      }
       c.publishers.push({ host: name, key: n.publishes.key })
-      publishes = { cache: n.publishes.cache, url: c.url, key: n.publishes.key }
+      publishes = { cache: n.publishes.cache, url: c.url, key: n.publishes.key, ...(n.publishes.onBuild && { onBuild: true as const }) }
     }
     own.nix = {
       substituters, trustedUsers: n.trustedUsers, maxJobs: n.maxJobs ?? "auto", cores: n.cores ?? 0,

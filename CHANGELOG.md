@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 24, 2026-12-04
+
+- feat(nix): a host may publish every build into its cache from a post-build hook
+
 ## Snapshot 23, 2026-12-02
 
 - feat(tailnet): the model knows the connections the hosts make, and the policy tests them

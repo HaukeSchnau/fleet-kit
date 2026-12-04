@@ -30,6 +30,7 @@ export default {
       key: "cache.desk.example.net-1:bWFkZS11cCBrZXkgb2YgdGhlIGJ1aWxkIGNhY2hlISE=",
       purpose: "what CI builds, which edge publishes",
       service: "cache",
+      publish: { login: "cache-push", command: "receive", fromPublisher: true },
     },
   },
   // The file Alex edits; each host reads a copy with only its own keys (example/secrets/hosts).

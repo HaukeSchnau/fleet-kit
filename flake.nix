@@ -562,7 +562,7 @@
             # The cache's module writes cache-push's key with its forced command.
             push = {
               users.users.cache-push.openssh.authorizedKeys.keys = [
-                ''command="/bin/receive",restrict,${(lib.head (key "cache-push")).line}''
+                ''command="/bin/receive edge",restrict,${(lib.head (key "cache-push")).line}''
               ];
             };
             realize.fleetModel.ssh.realize = true;
@@ -723,13 +723,13 @@
                 expect "a forced command of another program" (failed (pushedAs ''command="/bin/false",restrict''))
                   [
                     "fleet.json: cache@desk declares cache-push's keys as ${
-                      builtins.toJSON [ (pushed "receive" true) ]
+                      builtins.toJSON [ (pushed "receive edge" true) ]
                     }, but desk gives it ${builtins.toJSON [ (pushed "false" true) ]}"
                   ]
-              ++ expect "a forced command without restrict" (failed (pushedAs ''command="/run/receive"'')) [
+              ++ expect "a forced command without restrict" (failed (pushedAs ''command="/run/receive edge"'')) [
                 "fleet.json: cache@desk declares cache-push's keys as ${
-                  builtins.toJSON [ (pushed "receive" true) ]
-                }, but desk gives it ${builtins.toJSON [ (pushed "receive" false) ]}"
+                  builtins.toJSON [ (pushed "receive edge" true) ]
+                }, but desk gives it ${builtins.toJSON [ (pushed "receive edge" false) ]}"
               ]
               ++
                 expect "a pin in a file"
@@ -773,11 +773,11 @@
                     allowUsers = false;
                   }
               ++
-                expect "restrict with a feature back on" (failed (pushedAs ''command="/run/receive",restrict,pty''))
+                expect "restrict with a feature back on" (failed (pushedAs ''command="/run/receive edge",restrict,pty''))
                   [
                     "fleet.json: cache@desk declares cache-push's keys as ${
-                      builtins.toJSON [ (pushed "receive" true) ]
-                    }, but desk gives it ${builtins.toJSON [ (pushed "receive" false) ]}"
+                      builtins.toJSON [ (pushed "receive edge" true) ]
+                    }, but desk gives it ${builtins.toJSON [ (pushed "receive edge" false) ]}"
                   ]
               ++ expect "the laptop as declared" (failed (
                 laptop "PasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthorizedKeysFile none"
@@ -983,6 +983,13 @@
                 ];
               };
             };
+            # edge as if it published every build: its hook queues each one for desk's cache.
+            queues = {
+              imports = [ (publishing "https://cache.desk.example.net") ];
+              fleetModel.resolved = lib.mkForce (
+                lib.recursiveUpdate example { hosts.edge.nix.publishes.onBuild = true; }
+              );
+            };
             builds = (lib.head example.hosts.edge.nix.builders);
             # Its daemon runs in its builds class, as a host's own modules put it there.
             inBuilds = {
@@ -1120,6 +1127,31 @@
                 imports = [ (publishing "https://cache.desk.example.net") ];
                 nix.settings.builders = "";
               }) "sets builders"
+              ++ (
+                let
+                  queued = realized "edge" {
+                    imports = [ queues ];
+                    fleetModel.nix.postBuildHook = "/run/queue";
+                  };
+                in
+                expect "edge's failures when it queues every build" (failed queued) [ ]
+                ++ expect "edge's hook" queued.nix.settings.post-build-hook "/run/queue"
+              )
+              ++ refuses "edge queueing every build without the hook" (realized "edge" queues
+              ) "set fleetModel.nix.postBuildHook"
+              ++ refuses "edge queueing every build with an empty hook" (realized "edge" {
+                imports = [ queues ];
+                fleetModel.nix.postBuildHook = "";
+              }) "set fleetModel.nix.postBuildHook"
+              ++ refuses "edge queueing every build with another hook" (realized "edge" {
+                imports = [ queues ];
+                fleetModel.nix.postBuildHook = "/run/queue";
+                nix.settings.post-build-hook = lib.mkForce "/run/upload";
+              }) "runs /run/upload after every build"
+              ++ refuses "edge running a hook after each build" (realized "edge" {
+                imports = [ (publishing "https://cache.desk.example.net") ];
+                nix.settings.post-build-hook = "/run/upload";
+              }) "runs /run/upload after every build"
               ++ refuses "edge with a second signing key" (realized "edge" {
                 imports = [ (publishing "https://cache.desk.example.net") ];
                 nix.settings.secret-key-files = [ "/run/rogue" ];

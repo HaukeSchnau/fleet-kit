@@ -107,11 +107,11 @@ export interface ResolvedDns {
   privateAddress: string
   /** The ingress's names in the zone, its wildcards left out. */
   routes: { hostName: string; visibility: "public" | "tailnet" }[]
-  /** Names, relative to the zone, whose children the ingress serves: its wildcards' and its nested names' parents. */
+  /** Names, relative to the zone, whose children the ingress serves: its wildcard routes'. */
   wildcardParents: string[]
   /** Domains another host answers for, its own and its wildcard routes', with its address. */
   hostDomains: Record<string, string>
-  /** Another host's names in the zone that its domain's wildcard doesn't cover, with its address. */
+  /** Every name another host serves in the zone, with its address. */
   directAddresses: Record<string, string>
 }
 
@@ -172,10 +172,23 @@ export interface ResolvedSsh {
   hostKey?: string
   passwords: boolean
   homeKeys: boolean
+  /** sshd answers on every network, not only the tailnet. */
+  lan: boolean
   /** Every account that logs in, the host's and its instances', by name. */
   logins: ResolvedLogin[]
   /** Every fleet host, this one included, as this host's clients dial and pin it. */
   hosts: SshPeer[]
+  /** The SSH servers the fleet's services run besides the hosts' sshd, as this host's clients pin them. */
+  servers: SshServer[]
+}
+
+export interface SshServer {
+  instance: string
+  /** The service's endpoint it answers on. */
+  endpoint: string
+  names: string[]
+  port: number
+  hostKey: string
 }
 
 export interface ResolvedLogin {
@@ -325,9 +338,15 @@ export interface Instance {
 
 export interface ResolvedRoute {
   fqdn: string
-  /** Missing for static files and runtime routes. */
+  /** Missing for static files, redirects, wildcards and runtime routes. */
   port?: number
   static: boolean
+  /** The directory a static route serves, when the realizer writes its site. */
+  root?: string
+  browse?: true
+  signIn?: "proxy"
+  /** The origin every request goes to. */
+  redirect?: string
   visibility: Visibility
   runtime: boolean
   /** Why a module writes the site instead of the realizer. */

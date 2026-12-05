@@ -70,12 +70,15 @@ the NixOS realizer refuses a host whose probes name a unit it doesn't have.
 
 A service's `routes` are the HTTPS names a host's Caddy serves for it. A plain route, a `port` and a
 `visibility`, needs nothing else: the NixOS realizer writes its site, which passes each request to
-the port on loopback, from the Tailnet only unless the route is public. A route that needs more than
-that, such as sign-in in front or a redirect, says why in `custom`, and a module of the service
-writes its site; so does a `static` one, whose files Caddy serves itself. A `runtime` route is made
-by a controller without a switch. A wildcard, `*.<domain>`, holds the certificate for the runtime
-routes below it, and each host's Caddy serves the one of its own `domain`. An endpoint whose port
-Caddy holds in the service's place says what Caddy passes on in `caddy`. The realizer refuses a host
+the port on loopback, from the Tailnet only unless the route is public. The realizer also writes a
+`redirect` to another origin, a `static` route's files from its `root` (listed with `browse`), and a
+wildcard, `*.<name>`, which holds the certificate for the runtime routes below it and answers 404;
+each host's Caddy also serves the wildcard of its own `domain`. A route with `signIn: "proxy"` goes
+behind the fleet's sign-in proxy, which the fleet's own adapter puts in front of its port. A route
+that needs more says why in `custom`, and a module of the service writes its site; so does a
+`static` one without a `root`. A `runtime` route is made by a controller without a switch. An
+endpoint whose port Caddy holds in the service's place says what Caddy passes on in `caddy`. The
+realizer takes the `tls` block of the wildcards' sites from `fleetModel.routes.tls`. The realizer refuses a host
 whose Caddy serves a site nothing declares, or misses one that is declared. It writes the sites into
 `fleet.services.caddy.virtualHosts`, the host contract of the Projects SDK, and reads them back from
 there and from `fleet.services.caddy.rawSites`. So `realizers/nixos` leaves it out, and a host with
@@ -93,9 +96,11 @@ it holds logs in as. `passwords` and `homeKeys` are errors, for an sshd that let
 reads `~/.ssh/authorized_keys`, which no switch writes or sees.
 
 Where `fleetModel.ssh.realize` is on, the NixOS realizer makes sshd let in only those accounts, writes
-their keys, pins every host's key in `/etc/ssh/ssh_known_hosts`, and puts each host's names into
-`/etc/ssh/ssh_config` for the accounts that dial. A key with a forced command comes from the module
-that makes its account, which knows the program. On every host that declares logins, realized or
+their keys, opens sshd's port on the tailnet, and on every interface for a host with `ssh.lan`, pins
+every host's key and every SSH server a service runs (a TCP endpoint's `hostKey`, for its `names`) in
+`/etc/ssh/ssh_known_hosts`, and puts each host's names into `/etc/ssh/ssh_config` for the accounts
+that dial. A key with a forced command runs the program the module that makes its account gives in
+`fleetModel.ssh.programs`, by the name the model uses. On every host that declares logins, realized or
 not, the check refuses SSH that differs from the model. While the host evaluates: an account with
 keys that nothing declares or other keys than declared, a build machine or another client that dials
 a fleet host at an address or port the model doesn't give it, and a key pinned for a fleet host other

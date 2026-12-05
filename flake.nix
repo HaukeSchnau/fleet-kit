@@ -331,8 +331,9 @@
               {
                 resolved ? example,
                 sites ? [ "www.example.net" ],
-                raw ? [ "*.example.net" ],
+                raw ? [ ],
                 on ? true,
+                tls ? { },
               }:
               (lib.evalModules {
                 modules = [
@@ -342,17 +343,20 @@
                     fleetModel = {
                       inherit resolved;
                       host = "edge";
+                      routes = { inherit tls; };
                     };
                   }
                   # The Projects SDK's contract and Caddy, as far as the realizer uses them. The website
-                  # serves its files from a site of its own, and the host's wildcard is a raw site.
+                  # serves its files from a site of its own.
                   (
                     { config, ... }:
                     {
                       options.fleet.services.caddy.virtualHosts = lib.mkOption {
                         type = lib.types.attrsOf lib.types.attrs;
                       };
-                      options.fleet.services.caddy.rawSites = lib.mkOption { };
+                      options.fleet.services.caddy.rawSites = lib.mkOption {
+                        type = lib.types.attrsOf lib.types.attrs;
+                      };
                       options.services.caddy = lib.mkOption { };
                       options.assertions = lib.mkOption { type = lib.types.listOf lib.types.attrs; };
                       config.fleet.services.caddy.virtualHosts = lib.genAttrs sites (_: { });
@@ -371,15 +375,33 @@
                 ];
               }).config;
             failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
-            # ci's route with other fields.
+            # ci's route with other fields, its port dropped when `port` is null.
             ci = fields: {
               resolved = lib.recursiveUpdate example {
                 hosts.edge.routes = map (
-                  r: if r.fqdn == "ci.example.net" then r // fields else r
+                  r: if r.fqdn == "ci.example.net" then lib.filterAttrs (_: v: v != null) (r // fields) else r
                 ) example.hosts.edge.routes;
               };
             };
+            # edge with one more route.
+            more = route: {
+              resolved = lib.recursiveUpdate example {
+                hosts.edge.routes = example.hosts.edge.routes ++ [
+                  (
+                    {
+                      instance = "ci@edge";
+                      runtime = false;
+                      static = false;
+                      visibility = "tailnet";
+                    }
+                    // route
+                  )
+                ];
+              };
+            };
             site = c: c.fleet.services.caddy.virtualHosts."ci.example.net" or null;
+            raw = c: name: c.fleet.services.caddy.rawSites.${name} or null;
+            dnsTls = "tls {\n  dns example\n}\n";
             expect =
               name: got: want:
               lib.optional (got != want) "${name}: got ${builtins.toJSON got}, expected ${builtins.toJSON want}";
@@ -429,13 +451,78 @@
                   [
                     "fleet.json: edge's Caddy serves old.example.net, which nothing on edge declares"
                   ]
+              ++ expect "the host's wildcard" (raw (eval { }) "wildcard-example.net/") {
+                siteLabel = "*.example.net";
+                extraConfig = "respond 404";
+              }
               ++
-                expect "the host's wildcard missing"
-                  (failed (eval {
-                    raw = [ ];
-                  }))
+                expect "the host's wildcard with its certificate"
+                  (raw (eval {
+                    tls.domain = dnsTls;
+                  }) "wildcard-example.net/").extraConfig
+                  "${dnsTls}\n\nrespond 404\n"
+              ++
+                expect "a wildcard route"
+                  (raw (eval (
+                    more { fqdn = "*.previews.example.net"; }
+                    // {
+                      tls.wildcards = dnsTls;
+                    }
+                  )) "wildcard-previews.example.net/")
+                  {
+                    siteLabel = "*.previews.example.net";
+                    extraConfig = "${dnsTls}\n\nrespond 404\n";
+                  }
+              ++
+                expect "a public redirect"
+                  (raw (eval (ci {
+                    port = null;
+                    visibility = "public";
+                    redirect = "https://example.org";
+                  })) "ci.example.net").extraConfig
+                  "redir https://example.org{uri} 308\n"
+              ++
+                expect "a tailnet redirect"
+                  (site (
+                    eval (ci {
+                      port = null;
+                      redirect = "https://example.org";
+                    })
+                  ))
+                  {
+                    extraConfig = "redir https://example.org{uri} 308\n";
+                    tailscaleOnly = true;
+                  }
+              ++ expect "files from a directory" (
+                lib.hasInfix "root * /srv/files"
+                  (site (
+                    eval (ci {
+                      port = null;
+                      static = true;
+                      root = "/srv/files";
+                      browse = true;
+                    })
+                  )).extraConfig
+                &&
+                  lib.hasInfix "file_server browse"
+                    (site (
+                      eval (ci {
+                        port = null;
+                        static = true;
+                        root = "/srv/files";
+                        browse = true;
+                      })
+                    )).extraConfig
+              ) true
+              ++
+                expect "a route behind sign-in"
+                  (failed (
+                    eval (ci {
+                      signIn = "proxy";
+                    })
+                  ))
                   [
-                    "fleet.json: host:edge declares *.example.net, which edge's Caddy doesn't serve"
+                    "fleet.json: ci@edge declares ci.example.net, which edge's Caddy doesn't serve"
                   ]
               ++
                 expect "Caddy off"
@@ -470,6 +557,7 @@
                   authorizedKeysInHomedir = mkOption { default = true; };
                   authorizedKeysFiles = mkOption { default = [ ]; };
                   authorizedKeysCommand = mkOption { default = "none"; };
+                  openFirewall = mkOption { default = true; };
                   settings = mkOption {
                     type = types.attrsOf types.anything;
                     default = { };
@@ -509,6 +597,14 @@
                   type = types.lines;
                   default = "";
                 };
+                networking.firewall = {
+                  allowedTCPPorts = mkOption { default = [ ]; };
+                  interfaces = mkOption {
+                    default = { };
+                    type = types.attrsOf (types.submodule { options.allowedTCPPorts = mkOption { default = [ ]; }; });
+                  };
+                };
+                services.tailscale.interfaceName = mkOption { default = "tailscale0"; };
                 nix.buildMachines = mkOption {
                   type = types.listOf types.attrs;
                   default = [ ];
@@ -561,12 +657,8 @@
                 ];
               }).config;
             key = name: (lib.findFirst (l: l.name == name) null example.hosts.desk.ssh.logins).keys;
-            # The cache's module writes cache-push's key with its forced command.
-            push = {
-              users.users.cache-push.openssh.authorizedKeys.keys = [
-                ''command="/bin/receive edge",restrict,${(lib.head (key "cache-push")).line}''
-              ];
-            };
+            # The cache's module gives the program cache-push's key runs.
+            push.fleetModel.ssh.programs.receive = "/bin/receive";
             realize.fleetModel.ssh.realize = true;
             desk =
               extra:
@@ -581,6 +673,19 @@
               );
             failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
             alex = (lib.head (key "alex")).line;
+            # An SSH server of a service on edge, which every host pins.
+            serverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBzKy8f2sTkFbQ9rZ1cW7oHnU3vXqLdPm4AeGtYjR5Ni";
+            served = lib.recursiveUpdate example {
+              hosts.desk.ssh.servers = [
+                {
+                  instance = "forge@edge";
+                  endpoint = "ssh";
+                  names = [ "git.example.net" ];
+                  port = 22;
+                  hostKey = serverKey;
+                }
+              ];
+            };
             other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGMOt9nerEV9o3Q1EwpHeIuoB71nAs6KTu/MSw6fOgpV";
             plain = key: {
               command = null;
@@ -621,6 +726,7 @@
                 authorizedKeysInHomedir = false;
                 authorizedKeysFiles = [ "/etc/ssh/authorized_keys.d/%u" ];
                 authorizedKeysCommand = "none";
+                openFirewall = false;
                 settings = {
                   AllowUsers = [
                     "alex"
@@ -658,8 +764,74 @@
                 "Match localuser alex originalhost edge,gw\n  HostName 100.64.0.1\n  Port 2222\n  ForwardAgent yes\n"
                 (desk { }).programs.ssh.extraConfig
               ) true
-              ++ expect "a key without its module" (failed (eval "desk" "nixos" realize)) [
-                "fleet.json: cache@desk declares cache-push, which no key logs in as on desk"
+              ++
+                expect "cache-push's key with its forced command"
+                  (desk { }).users.users.cache-push.openssh.authorizedKeys.keys
+                  [ ''command="/bin/receive edge",restrict,${pushLine}'' ]
+              ++
+                expect "desk's sshd on the tailnet only"
+                  [
+                    (desk { }).networking.firewall.interfaces.tailscale0.allowedTCPPorts
+                    (desk { }).services.openssh.openFirewall
+                  ]
+                  [
+                    [ 22 ]
+                    false
+                  ]
+              ++
+                expect "desk's sshd on its LAN too"
+                  (evalWith (lib.recursiveUpdate example { hosts.desk.ssh.lan = true; }) "desk" "nixos" {
+                    imports = [
+                      push
+                      realize
+                    ];
+                  }).services.openssh.openFirewall
+                  true
+              ++
+                expect "a service's SSH server"
+                  (
+                    let
+                      c = evalWith served "desk" "nixos" {
+                        imports = [
+                          push
+                          realize
+                        ];
+                      };
+                    in
+                    [
+                      c.programs.ssh.knownHosts."forge@edge:ssh".hostNames
+                      (failed c)
+                    ]
+                  )
+                  [
+                    [ "git.example.net" ]
+                    [ ]
+                  ]
+              ++
+                expect "a wrong pin of a service's SSH server"
+                  (failed (
+                    evalWith served "desk" "nixos" {
+                      imports = [
+                        push
+                        realize
+                      ];
+                      programs.ssh.knownHosts.forge.hostNames = [ "git.example.net" ];
+                      programs.ssh.knownHosts.forge.publicKey = other;
+                    }
+                  ))
+                  [
+                    "fleet.json: programs.ssh.knownHosts.forge pins forge@edge's SSH server (git.example.net) as ${other}, but fleet.json gives ${serverKey}"
+                  ]
+              ++ expect "a program by another name" (lib.elem
+                "fleetModel.ssh.programs.receive is /bin/take, but must be an absolute path of letters, digits and ._+-/ to a program called receive"
+                (
+                  failed (desk {
+                    fleetModel.ssh.programs.receive = lib.mkForce "/bin/take";
+                  })
+                )
+              ) true
+              ++ expect "a key without its program" (failed (eval "desk" "nixos" realize)) [
+                "fleet.json: a key on desk runs receive, which no module gives a path in fleetModel.ssh.programs"
               ]
               ++
                 expect "an account nothing declares"
@@ -775,7 +947,8 @@
                     allowUsers = false;
                   }
               ++
-                expect "restrict with a feature back on" (failed (pushedAs ''command="/run/receive edge",restrict,pty''))
+                expect "restrict with a feature back on"
+                  (failed (pushedAs ''command="/run/receive edge",restrict,pty''))
                   [
                     "fleet.json: cache@desk declares cache-push's keys as ${
                       builtins.toJSON [ (pushed "receive edge" true) ]
@@ -1139,8 +1312,9 @@
                 expect "edge's failures when it queues every build" (failed queued) [ ]
                 ++ expect "edge's hook" queued.nix.settings.post-build-hook "/run/queue"
               )
-              ++ refuses "edge queueing every build without the hook" (realized "edge" queues
-              ) "set fleetModel.nix.postBuildHook"
+              ++
+                refuses "edge queueing every build without the hook" (realized "edge" queues)
+                  "set fleetModel.nix.postBuildHook"
               ++ refuses "edge queueing every build with an empty hook" (realized "edge" {
                 imports = [ queues ];
                 fleetModel.nix.postBuildHook = "";

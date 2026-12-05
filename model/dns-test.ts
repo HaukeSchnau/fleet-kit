@@ -18,7 +18,7 @@ const fleet = (services: Record<string, Service>, hosts: Record<string, Partial<
 })
 const services: Record<string, Service> = {
   site: { host: "edge", routes: { www: { visibility: "public", static: true }, shop: { visibility: "public", runtime: true }, ops: { port: 9000, visibility: "tailnet", fqdn: "ops.team.example.net" } } },
-  previews: { host: "edge", routes: { all: { visibility: "tailnet", fqdn: "*.preview.example.net", custom: "the previews' certificate" } } },
+  previews: { host: "edge", routes: { all: { visibility: "tailnet", fqdn: "*.preview.example.net" }, team: { visibility: "tailnet", fqdn: "*.team.example.net" } } },
   forge: { host: "core", routes: { git: { port: 3000, visibility: "tailnet", fqdn: "git.example.net" }, ci: { port: 3001, visibility: "tailnet" } } },
   dev: { host: "lab", routes: { instances: { visibility: "tailnet", fqdn: "*.lab.example.net", custom: "the instances' certificate" } } },
 }
@@ -36,7 +36,7 @@ check("the zone", build(fleet(services)).dns, {
   routes: [{ hostName: "ops.team.example.net", visibility: "tailnet" }, { hostName: "shop.example.net", visibility: "public" }, { hostName: "www.example.net", visibility: "public" }],
   wildcardParents: ["preview", "team"],
   hostDomains: { "box.example.net": "100.64.0.3", "core.example.net": "100.64.0.2", "lab.example.net": "100.64.0.3" },
-  directAddresses: { "git.example.net": "100.64.0.2" },
+  directAddresses: { "ci.core.example.net": "100.64.0.2", "git.example.net": "100.64.0.2" },
 })
 check("no ingress", build(fleet(services, { edge: { domain: "edge.example.net" } })).dns, undefined)
 check("a host without a tailnet address", build(fleet(services, { lab: { networks: {} } })).dns, undefined)
@@ -50,11 +50,15 @@ const cases: [string, FleetInput, string[]][] = [
   ["the ingress's name below another host's domain", fleet({ ...services, stray: { host: "edge", routes: { x: { port: 9001, visibility: "tailnet", fqdn: "x.core.example.net" } } } }), ["dns:stray@edge:x.core.example.net:dns"]],
   ["the ingress's name below another host's wildcard", fleet({ ...services, stray: { host: "edge", routes: { x: { port: 9001, visibility: "tailnet", fqdn: "x.lab.example.net" } } } }), ["dns:stray@edge:x.lab.example.net:dns"]],
   ["a public name off the ingress", fleet({ ...services, shop: { host: "core", routes: { shop: { port: 9002, visibility: "public", fqdn: "shop2.example.net" } } } }), ["dns:shop@core:shop2.example.net:public"]],
+  ["the zone's apex", fleet({ ...services, apex: { host: "edge", routes: { apex: { visibility: "public", fqdn: "example.net", redirect: "https://www.example.net" } } } }), []],
+  ["a nested public name", fleet({ ...services, shop: { host: "edge", routes: { shop: { visibility: "public", fqdn: "shop.eu.example.net", static: true } } } }), []],
+  ["a nested name below a runtime wildcard", fleet({ ...services, previews: { host: "edge", routes: { all: { visibility: "tailnet", fqdn: "*.preview.example.net" }, team: { visibility: "tailnet", fqdn: "*.team.example.net", runtime: true } } } }), ["dns:site@edge:ops.team.example.net:parent"]],
+  ["a nested name without its parent's wildcard", fleet({ ...services, previews: { host: "edge", routes: { all: { visibility: "tailnet", fqdn: "*.preview.example.net" } } } }), ["dns:site@edge:ops.team.example.net:parent"]],
   ["two hosts with the zone as their domain", fleet(services, { core: { domain: "example.net" } }), ["dns:host:edge:ingress"]],
   ["a wildcard that is another host's domain", fleet({ ...services, dev: { host: "lab", routes: { instances: { visibility: "tailnet", fqdn: "*.core.example.net", custom: "x" } } } }), ["dns:host:lab:core.example.net:duplicate"]],
   ["a host without a tailnet address", fleet(services, { lab: { networks: {} } }), []],
   ["another host's wildcard for the zone", fleet({ ...services, dev: { host: "lab", routes: { instances: { visibility: "tailnet", fqdn: "*.example.net", custom: "x" } } } }), ["dns:host:lab:example.net:duplicate"]],
-  ["a public wildcard on the ingress", fleet({ ...services, previews: { host: "edge", routes: { all: { visibility: "public", fqdn: "*.preview.example.net", custom: "x" } } } }), ["dns:previews@edge:*.preview.example.net:public"]],
+  ["a public wildcard on the ingress", fleet({ ...services, previews: { host: "edge", routes: { all: { visibility: "public", fqdn: "*.preview.example.net", custom: "x" }, team: { visibility: "tailnet", fqdn: "*.team.example.net" } } } }), ["dns:previews@edge:*.preview.example.net:public"]],
 ]
 for (const [name, input, expected] of cases) check(name, errors(input), expected)
 

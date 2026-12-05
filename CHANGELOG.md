@@ -3,6 +3,12 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 27, 2026-12-05
+
+- feat(dns): every name a host serves reaches the zone planner
+- feat(routes): sign-in, redirects, static roots and wildcards are route features
+- feat(ssh): forced-command keys, service SSH host keys and sshd's firewall come from the model
+
 ## Snapshot 26, 2026-12-04
 
 - chore(legacy): the NixOS base, backups, ingress and a VDO root disk move out of legacy/

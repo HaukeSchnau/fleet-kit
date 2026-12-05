@@ -296,7 +296,15 @@ function details() {
   }
   if (n.route) {
     const r = n.route
-    facts.push(["Caddy site", r.runtime ? "made at runtime" : r.custom ? `its own: ${r.custom}` : r.static ? "its own: files" : `the realizer's: proxies to port ${r.port}`])
+    facts.push(["Caddy site",
+      r.runtime ? "made at runtime"
+      : r.custom ? `its own: ${r.custom}`
+      : r.signIn ? `the sign-in proxy's, in front of port ${r.port}`
+      : r.redirect ? `the realizer's: redirects to ${r.redirect}`
+      : r.root ? `the realizer's: files from ${r.root}${r.browse ? ", listed" : ""}`
+      : r.static ? "its own: files"
+      : r.fqdn.startsWith("*.") ? "the realizer's: the certificate for the names below it; answers 404"
+      : `the realizer's: proxies to port ${r.port}`])
   }
   if (n.inst) {
     for (const e of n.inst.endpoints) facts.push([`${e.name} endpoint`, `${e.protocol} ${e.port}, ${e.visibility}${e.caddy ? `; Caddy holds it and passes on ${e.caddy}` : ""}`])

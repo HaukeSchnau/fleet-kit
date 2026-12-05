@@ -285,6 +285,18 @@ let
     ++ map (p: "${pin.by} pins ${p.host} (${named}) as ${key}, but fleet.json gives ${p.hostKey}") (
       lib.filter (p: p.hostKey != key) for
     )
+    # A service's own SSH server, as known_hosts names it.
+    ++
+      map
+        (
+          s:
+          "${pin.by} pins ${s.instance}'s SSH server (${named}) as ${key}, but fleet.json gives ${s.hostKey}"
+        )
+        (
+          lib.filter (
+            s: s.hostKey != key && lib.any (n: lib.elem n (map (onPort s.port) s.names)) pin.names
+          ) (ssh.servers or [ ])
+        )
   ) pins;
 
   dial = types.submodule {

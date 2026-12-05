@@ -124,15 +124,26 @@ in
       );
 
       programs.ssh = {
-        knownHosts = lib.listToAttrs (
-          map (
-            p:
-            lib.nameValuePair p.host {
-              hostNames = map (onPort p.port) p.addresses;
-              publicKey = p.hostKey;
-            }
-          ) pinned
-        );
+        knownHosts =
+          lib.listToAttrs (
+            map (
+              p:
+              lib.nameValuePair p.host {
+                hostNames = map (onPort p.port) p.addresses;
+                publicKey = p.hostKey;
+              }
+            ) pinned
+          )
+          # The SSH servers of the fleet's services.
+          // lib.listToAttrs (
+            map (
+              s:
+              lib.nameValuePair "${s.instance}:${s.endpoint}" {
+                hostNames = map (onPort s.port) s.names;
+                publicKey = s.hostKey;
+              }
+            ) ssh.servers
+          );
         # Each host by its names, for the accounts that dial. The pins above refuse a host whose key
         # changed, so a first connection only adds addresses they don't name.
         extraConfig = lib.optionalString (dialers != [ ]) (

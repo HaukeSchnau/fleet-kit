@@ -3,7 +3,7 @@
 import type { Budget, FleetInput, Grant, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
   Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedDns, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
-  ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, TailnetTest,
+  ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, SshServer, TailnetTest,
 } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
@@ -157,7 +157,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       ...(h.domain && { domain: h.domain }), networks,
       ssh: {
         port: h.ssh?.port ?? 22, ...(h.ssh?.hostKey && { hostKey: h.ssh.hostKey }),
-        passwords: !!h.ssh?.passwords, homeKeys: !!h.ssh?.homeKeys, logins: [], hosts: [],
+        passwords: !!h.ssh?.passwords, homeKeys: !!h.ssh?.homeKeys, lan: !!h.ssh?.lan, logins: [], hosts: [], servers: [],
       },
       ...(h.resources.cpu && { cpu: h.resources.cpu }),
       ...(h.resources.memory && { memory: bytes(h.resources.memory) }),
@@ -198,13 +198,25 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       const routeEntries = Object.entries(s.routes ?? {}).sort(byId).filter(([, r]) => !r.hosts || r.hosts.includes(host))
       const routes: ResolvedRoute[] = routeEntries.map(([key, r]) => ({
         fqdn: r.fqdn ?? `${key}.${h.domain ?? input.zone}`, ...(r.port !== undefined && { port: r.port }), static: !!r.static,
+        ...(r.root !== undefined && { root: r.root }), ...(r.browse && { browse: true as const }),
+        ...(r.signIn !== undefined && { signIn: r.signIn }), ...(r.redirect !== undefined && { redirect: r.redirect }),
         visibility: r.visibility, runtime: !!r.runtime, ...(r.custom !== undefined && { custom: r.custom }), instance: id,
       }))
       routes.forEach((r, i) => {
         const key = routeEntries[i][0]
+        const wildcard = r.fqdn.startsWith("*.")
         if (r.static && r.port !== undefined) find("routes", "error", id, `${r.fqdn} is static and has a port; pick one`, `${key}:static`)
-        if (!r.static && !r.runtime && r.custom === undefined && r.port === undefined)
-          find("routes", "error", id, `${r.fqdn} needs a port, static: true, runtime: true or the reason for a custom site`, `${key}:port`)
+        if (!r.static && !r.runtime && !wildcard && r.custom === undefined && r.port === undefined && r.redirect === undefined)
+          find("routes", "error", id, `${r.fqdn} needs a port, static: true, a redirect, runtime: true or the reason for a custom site`, `${key}:port`)
+        if (r.root !== undefined && (!r.static || !/^\/[A-Za-z0-9._\/-]*$/.test(r.root)))
+          find("routes", "error", id, `${r.fqdn}'s root ${r.root} needs static: true and an absolute path of letters, digits, ".", "_", "-" and "/"`, `${key}:root`)
+        if (r.browse && r.root === undefined) find("routes", "error", id, `${r.fqdn} lists directories, but the realizer serves none without a root`, `${key}:browse`)
+        if (r.signIn !== undefined && (r.port === undefined || r.custom !== undefined || r.runtime || r.visibility !== "tailnet"))
+          find("routes", "error", id, `${r.fqdn} signs in first, which the sign-in proxy does for a port on the tailnet; it has no port, is custom, made at runtime or not on the tailnet`, `${key}:signIn`)
+        if (r.redirect !== undefined && (!/^https:\/\/[a-z0-9.-]+$/.test(r.redirect) || r.port !== undefined || r.static || r.custom !== undefined || r.runtime || r.signIn !== undefined))
+          find("routes", "error", id, `${r.fqdn} redirects to ${r.redirect}, which must be https://<name>, on a route with nothing else behind it`, `${key}:redirect`)
+        if (wildcard && !r.runtime && r.custom === undefined && (r.port !== undefined || r.static || r.redirect !== undefined || r.signIn !== undefined))
+          find("routes", "error", id, `${r.fqdn} answers 404 for the names nothing serves below it; a port, files or a redirect make it custom`, `${key}:wildcard`)
         if (r.runtime && r.custom !== undefined) find("routes", "error", id, `${r.fqdn} is made at runtime, so no switch writes a site for custom to describe`, `${key}:custom`)
         else if (r.custom !== undefined && !r.custom.trim()) find("routes", "error", id, `${r.fqdn}'s custom names no reason for its site`, `${key}:custom`)
       })
@@ -424,8 +436,22 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       forwardAgent: !!h.ssh?.forwardAgent, ...(r.ssh.hostKey && { hostKey: r.ssh.hostKey }), logins: r.ssh.logins.map((l) => l.name),
     })
   }
+  // The services' own SSH servers, which every host pins like the hosts' sshd.
+  const servers: SshServer[] = []
+  for (const [id, i] of Object.entries(instances).sort(byId))
+    for (const [endpoint, e] of Object.entries(input.services[i.service].endpoints ?? {}).sort(byId)) {
+      if (e.protocol === "ssh" || e.hostKey === undefined) continue
+      if (!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+={0,2}$/.test(e.hostKey))
+        find("ssh", "error", id, `${endpoint}'s hostKey is "<type> <key>", without a comment`, `${endpoint}:hostKey`)
+      // known_hosts would read a pattern, such as "*", as matching other names.
+      const literal = (n: string) => /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(n) || /^[0-9a-f:.]+$/.test(n)
+      if (e.protocol !== "tcp" || !e.names?.length || !e.names.every(literal))
+        find("ssh", "error", id, `${endpoint} has a host key, which clients pin for the names a TCP endpoint gives, each a host name or an address`, `${endpoint}:names`)
+      else servers.push({ instance: id, endpoint, names: [...e.names], port: e.port, hostKey: e.hostKey })
+    }
   for (const [name, r] of Object.entries(hosts)) {
     r.ssh.hosts = peers
+    r.ssh.servers = servers
     for (const l of r.ssh.logins.filter((l) => l.dials))
       for (const p of peers.filter((p) => p.host !== name)) {
         const there = hosts[p.host].ssh.logins.find((x) => x.name === l.name)
@@ -883,11 +909,10 @@ function resolveDns(zone: string, hosts: Record<string, ResolvedHost>, find: Fin
       if (!below(r.fqdn, zone)) continue
       if (r.visibility === "public")
         find("dns", "error", r.instance, `${r.fqdn} is public, but public DNS gives only ${ingress}'s names a public address`, `${r.fqdn}:public`)
-      // A name below the host's own domain goes through the domain's wildcard when no other domain is
-      // closer; every other name gets its own address.
-      const own = ownDomain(h)
-      const viaDomain = own !== undefined && r.fqdn !== own && below(r.fqdn, own) && owner(r.fqdn)?.[0] === own
-      if (!r.fqdn.startsWith("*.") && !viaDomain) directAddresses[r.fqdn] = address(name)
+      // Every name it serves, even one its own domain's wildcard covers: a DNS-01 challenge below a name
+      // keeps the wildcard from answering it (RFC 4592), and the planner writes a record only where the
+      // wildcards would answer wrongly.
+      if (!r.fqdn.startsWith("*.")) directAddresses[r.fqdn] = address(name)
     }
   const routes: ResolvedDns["routes"] = []
   const parents = new Set<string>()
@@ -905,7 +930,12 @@ function resolveDns(zone: string, hosts: Record<string, ResolvedHost>, find: Fin
       continue
     }
     routes.push({ hostName: r.fqdn, visibility: r.visibility === "public" ? "public" : "tailnet" })
-    if (name !== zone && relative(name).includes(".")) parents.add(relative(name).slice(relative(name).indexOf(".") + 1))
+    // A private name resolves to the tailnet, out of reach of HTTP challenges, so a nested one is
+    // certified through its parent's wildcard, which the ingress declares as a route the switch makes.
+    const parent = name.slice(name.indexOf(".") + 1)
+    if (!covering && r.visibility !== "public" && name !== zone && parent !== zone
+      && !hosts[ingress].routes.some((w) => w.fqdn === `*.${parent}` && !w.runtime))
+      find("dns", "error", r.instance, `${r.fqdn} is nested below ${parent}, whose wildcard ${ingress} doesn't declare; declare *.${parent} for its certificate`, `${r.fqdn}:parent`)
   }
   const sorted = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).sort(byId))
   const publicAddress = Object.values(hosts[ingress].networks).find((n) => n.publicIngress)?.address

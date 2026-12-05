@@ -39,6 +39,14 @@ const routeCases: [string, FleetInput, string[]][] = [
   ["a route on no host", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", hosts: [] } } } }), ["routes:service:web:ui:hosts"]],
   ["Caddy holding a UDP port", fleet({ dns: { host: "a", endpoints: { query: { protocol: "udp", port: 53, visibility: "local", caddy: "x" } } } }), ["routes:dns@a:query:caddy"]],
   ["a name on two hosts", fleet({ web: { host: ["a", "b"], routes: { ui: { port: 8001, visibility: "local", fqdn: "ui.example.net" } } } }), ["routes:web@b:ui.example.net:duplicate:web@a"]],
+  ["a redirect", fleet({ web: { host: "a", routes: { old: { visibility: "local", redirect: "https://ui.example.net" } } } }), []],
+  ["a redirect to a path", fleet({ web: { host: "a", routes: { old: { visibility: "local", redirect: "https://ui.example.net/x" } } } }), ["routes:web@a:old:redirect"]],
+  ["sign-in for a local route", fleet({ web: { host: "a", routes: { ui: { port: 8001, visibility: "local", signIn: "proxy" } } } }), ["routes:web@a:ui:signIn"]],
+  ["files from a root with a space", fleet({ web: { host: "a", routes: { files: { visibility: "local", static: true, root: "/srv/shared files" } } } }), ["routes:web@a:files:root"]],
+  ["sign-in without a port", fleet({ web: { host: "a", routes: { ui: { visibility: "local", signIn: "proxy", custom: "x" } } } }), ["routes:web@a:ui:signIn"]],
+  ["files from a relative root", fleet({ web: { host: "a", routes: { files: { visibility: "local", static: true, root: "srv" } } } }), ["routes:web@a:files:root"]],
+  ["a listing without a root", fleet({ web: { host: "a", routes: { files: { visibility: "local", static: true, browse: true } } } }), ["routes:web@a:files:browse"]],
+  ["a wildcard with a port", fleet({ web: { host: "a", routes: { all: { port: 9000, visibility: "local", fqdn: "*.x.example.net" } } } }), ["routes:web@a:all:wildcard"]],
 ]
 
 // Two Linux hosts on a tailnet, a key on each, and an account on each that the other's key logs in as.
@@ -54,8 +62,14 @@ const sshFleet = (a: Partial<Host> = {}, b: Partial<Host> = {}, services: Record
   },
   services,
 })
+const forge = (endpoint: Partial<{ hostKey: string; names: string[] }>): Record<string, Service> =>
+  ({ forge: { host: "a", endpoints: { ssh: { protocol: "tcp", port: 22, visibility: "tailnet", ...endpoint } } } })
 const sshCases: [string, FleetInput, string[]][] = [
   ["each dials the other", sshFleet(), []],
+  ["a service's SSH server", sshFleet({}, {}, forge({ hostKey: key(5), names: ["git.example.net"] })), []],
+  ["a service's host key without names", sshFleet({}, {}, forge({ hostKey: key(5) })), ["ssh:forge@a:ssh:names"]],
+  ["a service's SSH server by a pattern", sshFleet({}, {}, forge({ hostKey: key(5), names: ["*"] })), ["ssh:forge@a:ssh:names"]],
+  ["a service's host key with a comment", sshFleet({}, {}, forge({ hostKey: `${key(5)} forge`, names: ["git.example.net"] })), ["ssh:forge@a:ssh:hostKey"]],
   ["a key nothing names", sshFleet({ logins: { ops: { purpose: "x", keys: ["kc"] } } }), ["references:host:a:key:kc", "ssh:host:b:ops:dials:a"]],
   ["from a host that doesn't hold the key", sshFleet({ logins: { ops: { purpose: "x", keys: [{ key: "kb", from: ["a"] }] } } }), ["ssh:host:a:ops:kb:from:a", "ssh:host:b:ops:dials:a"]],
   ["from a host on no shared network", sshFleet({ networks: { lan: { address: "10.0.0.1" } }, ssh: { hostKey: key(3), address: "10.0.0.1" }, logins: { ops: { purpose: "x", keys: [{ key: "kb", from: ["b"] }] } } }, { networks: { tailnet: { address: "100.64.0.2" } }, logins: {} }), ["ssh:host:a:ops:kb:from:b"]],

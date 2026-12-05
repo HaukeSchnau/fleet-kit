@@ -108,6 +108,9 @@ export interface HostSsh {
   passwords?: boolean
   /** sshd also takes keys from `~/.ssh/authorized_keys`, which no switch writes or sees, so the build refuses it. */
   homeKeys?: boolean
+  /** sshd answers on every network the host is on, not only the tailnet, so it stays reachable while the
+   *  tailnet is down. */
+  lan?: boolean
 }
 
 /** A binary cache that hosts substitute from. */
@@ -339,16 +342,26 @@ export interface External {
 }
 
 /**
- * An HTTPS name the host's Caddy serves. A plain route, a port and a visibility, gets its site from
- * the realizer: every request goes to the port on loopback, from the Tailnet only unless it is
- * public. Every other route's site comes from a module of its own: files (`static`), a site that
- * needs more than a proxy (`custom`), and names a controller makes at runtime.
+ * An HTTPS name the host's Caddy serves. The realizer writes the site of a plain route, a port and a
+ * visibility: every request goes to the port on loopback, from the Tailnet only unless it is public. It
+ * also writes a route that signs in first (`signIn`), a redirect (`redirect`), files from a directory
+ * (`static` with `root`), and a wildcard, which answers 404 for the names nothing serves below it. Every
+ * other route's site comes from a module of its own: files with handlers of their own (`static`), a
+ * site that needs more than that (`custom`), and names a controller makes at runtime.
  */
 export interface Route<H extends string = string> {
-  /** Local port Caddy proxies to. Omit for static files and for runtime routes. */
+  /** Local port Caddy proxies to. Omit for static files, redirects, wildcards and runtime routes. */
   port?: number
   /** Caddy serves files itself. */
   static?: boolean
+  /** The directory a static route serves as it is; without it, a module of the service writes the site. */
+  root?: string
+  /** A static route with a root also lists its directories. */
+  browse?: boolean
+  /** The fleet's sign-in proxy lets only signed-in requests through to the port (forward auth). */
+  signIn?: "proxy"
+  /** Every request goes to this origin, `https://<name>`, with its path, for good (308). */
+  redirect?: string
   visibility: Visibility
   /** Full name, when it isn't `<key>.<host domain>`. A wildcard, `*.<domain>`, holds the certificate
    *  for the runtime routes below it and answers the names none of them serves. */
@@ -371,6 +384,11 @@ export type Endpoint =
       /** Caddy holds the port instead, over plain HTTP, and passes on only what this says. Its
        *  site is `http://:<port>`, or `http://127.0.0.1:<port>` for a local one. */
       caddy?: string
+      /** An SSH server of the service's own, not the host's sshd: its host key, "<type> <key>" without a
+       *  comment, which every fleet host pins for `names`. */
+      hostKey?: string
+      /** The names clients dial the SSH server by. */
+      names?: string[]
     }
   /** Reached through the host's own sshd, so it shares the host's SSH port. */
   | { protocol: "ssh"; visibility: Visibility }

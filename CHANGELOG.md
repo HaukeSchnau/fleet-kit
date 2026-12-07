@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 28, 2026-12-07
+
+- feat(model): maxJobs 0 sends every build to the host's builders
+
 ## Snapshot 27, 2026-12-05
 
 - feat(dns): every name a host serves reaches the zone planner

@@ -121,6 +121,8 @@ const nixCases: [string, FleetInput, string[]][] = [
   ["maxFree without minFree", nixFleet({ maxFree: "2G" }), ["nix:host:a:maxFree"]],
   ["maxFree below minFree", nixFleet({ minFree: "4G", maxFree: "2G" }), ["nix:host:a:maxFree"]],
   ["a collection that keeps hours", nixFleet({ gc: { keep: "3h" } }), ["nix:host:a:gc"]],
+  ["no local builds, all on b", nixFleet({ maxJobs: 0 }), []],
+  ["no local builds and no builders", nixFleet({ maxJobs: 0, builders: [] }), ["nix:host:a:maxJobs"]],
 ]
 
 let failed = 0

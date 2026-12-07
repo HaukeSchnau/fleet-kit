@@ -171,7 +171,7 @@ export interface HostNix<H extends string = string> {
   substituters: string[]
   /** Accounts the daemon trusts: they may change any setting and add unsigned paths. */
   trustedUsers: string[]
-  /** Derivations it builds at once; "auto", the default, is one per core. */
+  /** Derivations it builds at once; "auto", the default, is one per core. 0 sends every build to its builders. */
   maxJobs?: number | "auto"
   /** Cores each build may use; 0, the default, is every core. */
   cores?: number

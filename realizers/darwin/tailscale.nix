@@ -29,6 +29,9 @@ let
         ;
     }
   );
+  # Kept until ./tailscale-set.py has seen tailscaled write the Mac's DNS settings again, so an activation
+  # that stops after removing nix-darwin's ts.net link leaves that to the next one.
+  rewriteDns = "/var/db/fleet-tailscale-rewrite-dns";
   cli =
     if model.app then
       "${config.system.primaryUser} ${cfg.appCli}"
@@ -53,9 +56,21 @@ in
 
   config = lib.mkIf (cfg.realize && model != null) {
     services.tailscale.enable = !model.app;
+    # tailscaled writes /etc/resolver itself, ts.net included. nix-darwin's ts.net is a symlink out of
+    # /etc/resolver, which tailscaled 1.104 refuses to write through ("openat ts.net: path escapes from
+    # parent") and then sets none of the Mac's DNS; and a ts.net tailscaled wrote first, which also
+    # names its IPv6 resolver, stops nix-darwin's activation as a file of unknown content.
+    environment.etc = lib.mkIf (!model.app) { "resolver/ts.net".enable = false; };
+    # This activation's /etc step deletes that link, and tailscaled writes the Mac's DNS settings again
+    # only when they change, so finding the link has ./tailscale-set.py change them.
+    system.activationScripts.preActivation.text = lib.mkIf (!model.app) ''
+      if [[ $(readlink /etc/resolver/ts.net 2>/dev/null) == /etc/static/resolver/ts.net ]]; then
+        touch ${rewriteDns}
+      fi
+    '';
     system.activationScripts.postActivation.text = lib.mkOrder 2000 ''
       echo "applying fleet.json's Tailscale settings..." >&2
-      ${pkgs.python3}/bin/python3 ${./tailscale-set.py} ${expected} ${cli}
+      ${lib.optionalString (!model.app) "FLEET_TAILSCALE_REWRITE_DNS=${rewriteDns} "}${pkgs.python3}/bin/python3 ${./tailscale-set.py} ${expected} ${cli}
     '';
   };
 }

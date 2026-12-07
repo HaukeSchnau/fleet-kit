@@ -3,6 +3,15 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 30, 2026-12-07
+
+- fix(realizers): tailscaled owns a Mac's /etc/resolver, so it can set the Mac's DNS
+- fix(realizers): a Mac's tailscaled writes /etc/resolver again once nix-darwin's ts.net link is gone
+- fix(realizers): a Mac keeps rewriting tailscaled's DNS until it sees it work, in either of tailscaled's DNS modes
+- fix(realizers): a Mac's DNS rewrite checks that the Mac resolves its own MagicDNS name, not how tailscaled wrote it
+- fix(realizers): a Mac's DNS rewrite waits for tailscaled's network map and keeps within its time
+- fix(realizers): the Mac's DNS check reads the time left once per step, and skips a status of the wrong shape
+
 ## Snapshot 29, 2026-12-07
 
 - feat(workspace-repos): scheduledSync.requireACPower skips scheduled runs on battery

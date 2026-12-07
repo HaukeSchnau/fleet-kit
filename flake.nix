@@ -1925,6 +1925,19 @@
                   package = option pkgs.tailscale;
                 };
                 system.primaryUser = option "alex";
+                environment.etc = mkOption {
+                  type = types.attrsOf (
+                    types.submodule {
+                      freeformType = types.attrsOf types.anything;
+                      options.enable = option true;
+                    }
+                  );
+                  default = { };
+                };
+                system.activationScripts.preActivation.text = mkOption {
+                  type = types.lines;
+                  default = "";
+                };
                 system.activationScripts.postActivation.text = mkOption {
                   type = types.lines;
                   default = "";
@@ -2157,8 +2170,16 @@
                       "root"
                       "${pkgs.tailscale}/bin/tailscale"
                     ]
+                ++ expect "the realized laptop's resolver/ts.net, which tailscaled writes" (
+                  daemon.environment.etc."resolver/ts.net".enable or true
+                ) false
+                ++ expect "whether the realized laptop's activation looks for nix-darwin's ts.net link" (
+                  lib.hasInfix "/etc/static/resolver/ts.net" daemon.system.activationScripts.preActivation.text
+                ) true
+                ++ expect "the realized app's activation before it starts" app.system.activationScripts.preActivation.text ""
                 ++ expect "the realized app's failures" (failed app) [ ]
                 ++ expect "the realized app's tailscaled" app.services.tailscale.enable false
+                ++ expect "the realized app's /etc" app.environment.etc { }
                 ++ expect "what the realized app's activation runs" (lib.tail (lib.splitString " " (runs app))) [
                   "alex"
                   "/Applications/Tailscale.app/Contents/MacOS/Tailscale"

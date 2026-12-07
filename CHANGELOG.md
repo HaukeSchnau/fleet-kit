@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 29, 2026-12-07
+
+- feat(workspace-repos): scheduledSync.requireACPower skips scheduled runs on battery
+
 ## Snapshot 28, 2026-12-07
 
 - feat(model): maxJobs 0 sends every build to the host's builders

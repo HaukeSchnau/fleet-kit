@@ -117,9 +117,20 @@ let
   ++ lib.optionals (!cfg.activationSync.fetch) [ "--no-fetch" ];
   scheduledSync = pkgs.writeShellApplication {
     name = "workspace-repos-scheduled-sync";
-    text = ''
-      exec ${lib.getExe workspaceRepos} ${lib.escapeShellArgs syncArgs}
-    '';
+    # systemd skips the run itself (ConditionACPower); launchd has no such condition.
+    text =
+      lib.optionalString (cfg.scheduledSync.requireACPower && pkgs.stdenv.hostPlatform.isDarwin) ''
+        case "$(/usr/bin/pmset -g ps)" in
+          *"'AC Power'"*) ;;
+          *)
+            echo "on battery power; skipping this run" >&2
+            exit 0
+            ;;
+        esac
+      ''
+      + ''
+        exec ${lib.getExe workspaceRepos} ${lib.escapeShellArgs syncArgs}
+      '';
   };
 in
 {
@@ -194,6 +205,15 @@ in
           expression; on macOS it uses Home Manager's launchd interval syntax.
         '';
       };
+
+      requireACPower = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Skip scheduled runs while the machine runs on battery power. A
+          skipped run waits for the next scheduled one.
+        '';
+      };
     };
   };
 
@@ -221,7 +241,10 @@ in
     );
 
     systemd.user.services.workspace-repos-sync = lib.mkIf cfg.scheduledSync.enable {
-      Unit.Description = "Reconcile workspace repositories";
+      Unit = {
+        Description = "Reconcile workspace repositories";
+        ConditionACPower = lib.mkIf cfg.scheduledSync.requireACPower true;
+      };
       Service = {
         Type = "oneshot";
         ExecStart = lib.getExe scheduledSync;

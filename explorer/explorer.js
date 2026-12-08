@@ -261,8 +261,9 @@ function details() {
   if (n.sub) facts.push(["detail", n.sub])
   if (n.kind === "host") {
     facts.push(["power", n.host.power])
-    for (const [cls, sl] of Object.entries(n.host.slices)) facts.push([`${cls} slice`, `${gib(sl.memory)}${sl.each ? `, ${gib(sl.each)} each` : ""}`])
-    if (n.host.batch) facts.push(["batch slice", `${gib(n.host.batch.memory)}, shared by ${n.host.batch.classes.join(" and ")}`])
+    for (const [cls, sl] of Object.entries(n.host.slices))
+      facts.push([`${cls} slice`, cls === "services" ? `${gib(sl.memory)}, the services' own limits` : classFacts(sl)])
+    if (n.host.batch) facts.push(["batch slice", `${gib(n.host.batch.floor)} floor, its classes' together: ${n.host.batch.classes.join(" and ")}`])
     const probes = [...n.host.health.units.map((p) => p.unit), ...n.host.health.http.map((p) => p.url)]
     facts.push(["deploy probes", [...probes, "the controller answering"].join(", ")])
     const { ssh } = n.host
@@ -336,33 +337,46 @@ function details() {
   if (inc.length) box.append(h("h4", {}, "Incoming"), list(inc, "in"))
 }
 
+/** A class's slice: its floor, what it reaches above it, and how its consumers size and count its units. */
+function classFacts(sl) {
+  return [
+    `${gib(sl.floor)} floor`,
+    sl.reach !== undefined ? `reaches ${gib(sl.reach)}` : null,
+    sl.each ? `${gib(sl.each)} each` : null,
+    sl.slots !== undefined ? `${sl.slots} slots` : null,
+  ].filter(Boolean).join(", ")
+}
+
 function renderPlacement() {
   state.size = null
   state.vg = null
   renderSource()
   const wrap = h("div", { class: "hosts" })
   for (const [name, host] of Object.entries(fleet.hosts)) {
-    const total = host.ceilings
+    // What the host keeps for sure: its reserve, the services' own limits and every class's floor. Above
+    // their floors the classes share what is left, so the bar's free part is theirs together.
+    const total = host.floors
     const over = host.memory !== undefined && total > host.memory
-    // Classes in the batch share its ceiling, so the bar draws the batch once and splits it among them.
+    // The batch's floor is its classes' together, so the bar draws it once and splits it among them.
     const shared = new Set(host.batch?.classes ?? [])
+    const sizeOf = ([cls, sl]) => (cls === "services" ? sl.memory : sl.floor)
     const top = Object.entries(host.slices).filter(([cls]) => !shared.has(cls))
     const members = Object.entries(host.slices).filter(([cls]) => shared.has(cls))
-    const seg = ([cls, sl]) => h("span", { class: `seg c-${cls}`, style: `flex:${sl.memory}`, title: `${cls} ${gib(sl.memory)}` })
-    const sharedBy = members.map(([cls, sl]) => `${cls} ${gib(sl.memory)}`).join(" and ")
+    const seg = (e) => h("span", { class: `seg c-${e[0]}`, style: `flex:${sizeOf(e)}`, title: `${e[0]} ${gib(sizeOf(e))}` })
+    const sharedBy = members.map((e) => `${e[0]} ${gib(sizeOf(e))}`).join(" and ")
     const segs = [
       host.reserve ? h("span", { class: "seg c-reserve", style: `flex:${host.reserve}`, title: `reserve ${gib(host.reserve)}` }) : null,
       ...top.map(seg),
-      host.batch ? h("span", { class: "seg batch", style: `flex:${host.batch.memory}`, title: `batch ${gib(host.batch.memory)}, shared by ${sharedBy}` }, ...members.map(seg)) : null,
+      host.batch ? h("span", { class: "seg batch", style: `flex:${host.batch.floor}`, title: `batch ${gib(host.batch.floor)}, the floors of ${sharedBy}` }, ...members.map(seg)) : null,
     ]
     const capacity = host.memory ?? total
     wrap.append(h("div", { class: `hcard${over ? " over" : ""}`, "data-id": `host:${name}`, onclick: () => select(`host:${name}`) },
       h("div", { class: "hc-head" }, h("strong", {}, name), h("span", { class: `chip p-${host.power}` }, host.power)),
       h("div", { class: "hc-spec muted" }, nodes.get(`host:${name}`).sub),
-      h("div", { class: "membar" }, ...segs, total < capacity ? h("span", { class: "seg free", style: `flex:${capacity - total}` }) : null),
-      h("div", { class: "hc-mem" }, host.memory === undefined ? "memory not declared" : `${gib(total)} of ceilings on ${gib(host.memory)}${over ? `, ${Math.round((total / host.memory) * 10) / 10}x` : ""}`),
-      h("div", { class: "legend-mini" }, ...top.map(([cls, sl]) => h("span", {}, h("i", { class: `sw c-${cls}` }), `${cls} ${gib(sl.memory)}`)),
-        host.batch ? h("span", {}, h("i", { class: "sw batch" }), `batch ${gib(host.batch.memory)}: ${sharedBy}`) : null),
+      h("div", { class: "membar" }, ...segs, total < capacity ? h("span", { class: "seg free", style: `flex:${capacity - total}`, title: "what the classes share above their floors" }) : null),
+      h("div", { class: "hc-mem" }, host.memory === undefined ? "memory not declared" : `${gib(total)} of reserve, services and floors on ${gib(host.memory)}${over ? `, ${Math.round((total / host.memory) * 10) / 10}x` : ""}`),
+      h("div", { class: "legend-mini" }, ...top.map((e) => h("span", {}, h("i", { class: `sw c-${e[0]}` }), `${e[0]} ${gib(sizeOf(e))}`)),
+        host.batch ? h("span", {}, h("i", { class: "sw batch" }), `batch ${gib(host.batch.floor)}: ${sharedBy}`) : null),
       h("ul", { class: "svcs" }, ...host.instances.map((id) => h("li", { class: `svc${fleet.instances[id].realizer === "runtime" ? " runtime" : ""}`, "data-id": id, onclick: (ev) => { ev.stopPropagation(); select(id) } },
         fleet.instances[id].service, fleet.instances[id].slice ? h("span", { class: "b" }, gib(fleet.instances[id].slice.memory)) : null)))))
   }

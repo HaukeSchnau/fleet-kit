@@ -22,29 +22,40 @@ export interface Manual {
   runbook: string
 }
 
-/** A memory share for one workload class on one host, enforced as a systemd slice. */
+/** A service's memory on one host: its units' own limits, which its slice sums up. */
 export interface Budget {
   /** Hard ceiling (MemoryMax). */
   memory: Size
   /**
-   * Throttle point (MemoryHigh). Defaults to 90 % of memory. "none" leaves the class unthrottled:
-   * Nix builds share their cgroup with the daemon workers every evaluation talks to, so throttling
-   * the builds stalls evaluations too. Below a MemoryHigh run only jobs, units that end by themselves:
-   * the NixOS realizer refuses a unit that keeps running there, such as an agent that holds a
-   * connection, which the throttle would stall with the jobs.
+   * Throttle point (MemoryHigh). Defaults to 90 % of memory. "none" leaves the service unthrottled.
+   * Below a MemoryHigh run only jobs, units that end by themselves: the NixOS realizer refuses a unit
+   * that keeps running below one, which the throttle would stall with the jobs.
    */
   high?: Size | "none"
   cpuWeight?: number
   ioWeight?: number
   swap?: Size
-  /**
-   * What one job or session of the class is planned at; consumers derive their slot counts from it.
-   * A consumer may also cap each one there, as T3 does its sessions.
-   */
-  each?: Size
 }
 
-/** Workload classes besides `services`, whose budget is the sum of the services' own, unthrottled. */
+/**
+ * One workload class on one host: memory the kernel doesn't reclaim from it while other work holds more
+ * than its own floor (MemoryLow), sized so one or two of its units always run. Above its floor the class
+ * takes what is free, and nothing caps it: the work that starts its units, such as a CI agent or T3's
+ * placement, starts one only while the host has room for it. When the host runs out anyway, the kernel
+ * kills by class (the NixOS realizer's OOM scores).
+ */
+export interface ClassBudget {
+  /** Protected memory (MemoryLow). */
+  floor: Size
+  /** What one unit is planned at, for consumers that admit units by memory, such as a CI job without a measured peak. Caps nothing. */
+  each?: Size
+  /** How many units run at once at most, for consumers that count them, such as a CI agent's slots. Memory admits them; this bounds their CPU. */
+  slots?: number
+  cpuWeight?: number
+  ioWeight?: number
+}
+
+/** Workload classes besides `services`, whose slice sums the services' own budgets. */
 export type HostClass = "agents" | "ci" | "builds" | "maintenance"
 
 export interface HostNetwork {
@@ -176,10 +187,9 @@ export interface HostNix<H extends string = string> {
   /** Cores each build may use; 0, the default, is every core. */
   cores?: number
   /**
-   * Its builds may lock memory, as a NixOS test's VMs do to keep theirs out of swap. Locked memory
-   * counts against the builds class, which bounds it but can't swap or reclaim it, so the class needs
-   * room for it beside the other builds. Without it, a build may lock the kernel's default of 8 MiB.
-   * NixOS only.
+   * Its builds may lock memory, as a NixOS test's VMs do to keep theirs out of swap. Nothing swaps or
+   * reclaims locked memory, and no ceiling bounds it: the builds class's admission and OOM score do.
+   * Without it, a build may lock the kernel's default of 8 MiB. NixOS only.
    */
   lockMemory?: boolean
   /** Builds run in Nix's sandbox. Defaults to true on NixOS and false on darwin. */
@@ -290,13 +300,12 @@ export interface Host<N extends string = string> {
   /** Accounts that log in over SSH, besides the ones its services declare. */
   logins?: Record<string, Login>
   nix?: HostNix
-  budgets?: Partial<Record<HostClass, Budget>>
+  budgets?: Partial<Record<HostClass, ClassBudget>>
   /**
-   * One ceiling that the listed classes share, as a parent slice around theirs. Each class keeps
-   * its own ceiling inside it, so classes that peak at different times can each have more than
-   * their share. The capacity check counts the parent once instead of its members.
+   * A parent slice around the listed classes' slices. Its floor is theirs together, since a parent's
+   * MemoryLow must cover its children's for their protection to hold.
    */
-  batch?: Omit<Budget, "each"> & { classes: HostClass[] }
+  batch?: { classes: HostClass[] }
   /** What the host itself must still run after a switch, apart from its services' own. */
   health?: Health
   /** State no service owns, such as host keys and home directories. */

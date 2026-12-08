@@ -114,10 +114,11 @@
           )
         );
 
-        # The NixOS realizer gives each class desk budgets a slice, the batch's members below the
-        # batch's, that a later switch may drop without stopping it, and keeps a batch member there
-        # when a module points it elsewhere. It refuses a unit that keeps running below a class's
-        # MemoryHigh, such as a CI agent beside its jobs.
+        # The NixOS realizer gives each class desk budgets a slice that protects its floor and caps
+        # nothing, the batch's members below the batch's, whose floor covers theirs, and lets a later
+        # switch drop them without stopping them. It keeps a batch member there when a module points it
+        # elsewhere, refuses a unit that keeps running below a MemoryHigh, such as a CI agent beside its
+        # jobs, and a service in a class's slice without the class's OOM score.
         realizer-slices =
           let
             eval =
@@ -170,46 +171,37 @@
                 ];
               }).config;
             desk = eval { };
-            # A unit that keeps running, such as a CI agent, and a job of its in a slice of their own.
+            # A unit that keeps running, such as a CI agent, at the class's score, and a job of its in a
+            # slice of their own.
             agent = slice: {
               wantedBy = [ "multi-user.target" ];
               serviceConfig = {
                 Restart = "always";
                 Slice = slice;
+                OOMScoreAdjust = 1000;
               };
             };
-            job.serviceConfig.Slice = "fleet-batch-ci-jobs.slice";
+            job = score: {
+              serviceConfig = {
+                Slice = "fleet-batch-ci-jobs.slice";
+              }
+              // lib.optionalAttrs (score != null) { OOMScoreAdjust = score; };
+            };
             jobsHigh.systemd.slices.fleet-batch-ci-jobs.sliceConfig.MemoryHigh = "4G";
-            # The agent beside its jobs, below the class's MemoryHigh; systemd takes the last Slice=.
-            together = eval {
-              systemd.services = {
-                agent = agent [
-                  "system.slice"
-                  "fleet-batch-ci.slice"
-                ];
-                "job@" = job;
-              };
-            };
-            apart = eval {
-              systemd.services = {
-                agent = agent "system.slice";
-                "job@" = job;
-              };
-            };
-            # Only the jobs' slice takes the class's MemoryHigh, so a unit that keeps running may stay
-            # in the class, but not below the jobs'.
-            jobsThrottled =
+            # Only a slice of jobs may have a MemoryHigh, so a unit that keeps running may stay in the
+            # class, but not below the jobs'.
+            withJobsHigh =
               slice:
               eval {
                 imports = [ jobsHigh ];
-                fleetModel.slices.ci.high = null;
                 systemd.services = {
                   agent = agent slice;
-                  "job@" = job;
+                  "job@" = job 1000;
                 };
               };
-            inClass = jobsThrottled "fleet-batch-ci.slice";
-            inJobs = jobsThrottled "fleet-batch-ci-jobs.slice";
+            inClass = withJobsHigh "fleet-batch-ci.slice";
+            inJobs = withJobsHigh "fleet-batch-ci-jobs.slice";
+            scored = score: eval { systemd.services."job@" = job score; };
             slices = lib.mapAttrs (_: s: s.sliceConfig) desk.systemd.slices;
             stoppable = lib.attrNames (
               lib.filterAttrs (_: s: s.unitConfig.X-StopOnRemoval or true) desk.systemd.slices
@@ -217,9 +209,11 @@
             failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
             moved = eval { fleetModel.slices.agents.unit = "user"; };
             strayed = eval { fleetModel.slices.ci.unit = "elsewhere"; };
+            classes = lib.filterAttrs (name: _: name != "fleet-services") slices;
             problems =
               lib.optional (
                 lib.attrNames slices != [
+                  "fleet"
                   "fleet-agents"
                   "fleet-batch"
                   "fleet-batch-builds"
@@ -227,30 +221,40 @@
                   "fleet-services"
                 ]
               ) "slices are ${toString (lib.attrNames slices)}"
+              ++ lib.optional (lib.any (s: s ? MemoryMax || s ? MemoryHigh || s ? MemorySwapMax) (
+                lib.attrValues classes
+              )) "a class or the batch has a ceiling: ${builtins.toJSON classes}"
               ++ lib.optional (
-                (slices.fleet-batch-builds or { }) ? MemoryHigh || (slices.fleet-batch or { }) ? MemoryHigh
-              ) "an unthrottled class has a MemoryHigh"
+                (slices.fleet-agents.MemoryLow or null) != "4294967296"
+              ) "agents' MemoryLow isn't their 4G floor"
               ++ lib.optional (
-                (slices.fleet-agents.MemoryMax or null) != "17179869184"
-              ) "agents' MemoryMax isn't 16G"
+                (slices.fleet-batch.MemoryLow or null) != "6442450944"
+              ) "the batch's MemoryLow isn't its members' 4G and 2G together"
+              # The kernel protects a slice only within its ancestors' memory.low.
+              ++ lib.optional (
+                (slices.fleet.MemoryLow or null) != "10737418240"
+              ) "fleet.slice, which holds the classes' slices, doesn't protect their 10G of floors"
               ++ lib.optional (
                 desk.fleetModel.slices.ci.slots != 3
-              ) "ci has ${toString desk.fleetModel.slices.ci.slots} slots, not 6G / 2G"
+              ) "ci has ${toString desk.fleetModel.slices.ci.slots} slots, not 3"
+              ++ lib.optional (
+                desk.fleetModel.slices.ci.oomScoreAdjust != 1000
+                || desk.fleetModel.slices.agents.oomScoreAdjust != 300
+              ) "ci isn't killed first, or agents not after builds"
               ++ lib.optional (failed desk != [ ]) "desk fails ${toString (failed desk)}"
               ++ lib.optional (stoppable != [ ]) "a later switch that drops ${toString stoppable} would stop it"
               ++ lib.optional (
                 !(moved.systemd.slices ? user) || moved.systemd.slices ? fleet-agents
               ) "agents didn't move to user.slice"
               ++ lib.optional (failed strayed == [ ]) "a batch member left the batch unnoticed"
-              ++ lib.optional (failed together == [ ]) "an agent below ci's MemoryHigh passed"
-              ++ lib.optional (failed apart != [ ]) "an agent outside the class fails ${toString (failed apart)}"
-              ++ lib.optional (
-                inClass.systemd.slices.fleet-batch-ci.sliceConfig ? MemoryHigh
-              ) "ci's slice kept its MemoryHigh with high = null"
               ++ lib.optional (
                 failed inClass != [ ]
-              ) "an agent in an unthrottled ci slice fails ${toString (failed inClass)}"
-              ++ lib.optional (failed inJobs == [ ]) "an agent below the jobs' MemoryHigh passed";
+              ) "an agent beside a throttled jobs' slice fails ${toString (failed inClass)}"
+              ++ lib.optional (failed inJobs == [ ]) "an agent below the jobs' MemoryHigh passed"
+              ++ lib.optional (failed (scored null) == [ ]) "a job in ci's slice at the default score passed"
+              ++ lib.optional (
+                failed (scored 1000) != [ ]
+              ) "a job at ci's score fails ${toString (failed (scored 1000))}";
           in
           pkgs.runCommand "realizer-slices" { problems = lib.concatStringsSep "\n" problems; } ''
             if [[ -n "$problems" ]]; then

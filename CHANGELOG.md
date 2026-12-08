@@ -3,6 +3,12 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 31, 2026-12-08
+
+- feat(model): workload classes get protected floors and OOM scores instead of ceilings
+- fix(kit): the explorer draws classes' floors, and the OOM order is best effort
+- fix(kit): a class's floor holds through the slices above it, and the OOM order promises less
+
 ## Snapshot 30, 2026-12-07
 
 - fix(realizers): tailscaled owns a Mac's /etc/resolver, so it can set the Mac's DNS

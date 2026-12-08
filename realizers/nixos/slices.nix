@@ -1,24 +1,71 @@
-# Realizes a NixOS host's memory budgets: one systemd slice per workload class, sized from the
-# host's entry of fleet.json. The batch is a parent slice, and the classes it lists are its
-# children. Modules that run a class's work put it into `${fleetModel.slices.<class>.unit}.slice`.
+# Realizes a NixOS host's workload classes: one systemd slice per class, sized from the host's entry of
+# fleet.json. A class's slice protects its floor (MemoryLow) and has no ceiling: above its floor the class
+# takes what is free, and the work that starts its units admits them by the host's free memory. The batch
+# is a parent slice, and the classes it lists are its children; its floor is theirs together, since the
+# kernel protects a cgroup only within its ancestors' memory.low. systemd nests a slice by the dashes in
+# its name, so fleet-batch.slice sits in fleet.slice, which gets the floors below it too. The services'
+# slice keeps the sum of their own limits.
+#
+# When the host runs out of memory anyway, the kernel kills by OOM score: CI first, then builds and
+# maintenance, then agents, and the system's services last. That order is best effort: the kernel adds
+# a process's `oomScoreAdjust` to its share of the host's memory, 1000 for all of it, so a process that
+# holds much, at a lower class's score, can still die before a small one at a higher score. MemoryMin
+# and MemoryLow only keep memory from reclaim; the OOM killer may still pick any process whose score is
+# above -1000, so nothing here makes a service outlive every class. Modules that run a class's work put
+# it into `${fleetModel.slices.<class>.unit}.slice` with the class's `oomScoreAdjust`; the realizer
+# refuses a service in a class's slice with another score.
 { config, lib, ... }:
 let
   host = config.fleetModel.self;
   batch = host.batch or null;
-  # Classes and the batch, each with its resolved Slice.
+  # Classes, the services' slice and the batch, each as fleet.json resolves it.
   resolved = host.slices // lib.optionalAttrs (batch != null) { inherit batch; };
   inBatch = class: batch != null && builtins.elem class batch.classes;
-  limits =
-    class: s:
-    {
-      MemoryMax = toString s.memory;
-    }
-    // lib.optionalAttrs (slices.${class}.high != null) { MemoryHigh = toString slices.${class}.high; }
-    // lib.optionalAttrs (s ? swap) { MemorySwapMax = toString s.swap; }
+  # A class runs units that end by themselves or that someone waits for; the higher its score, the sooner
+  # the kernel kills them. A user manager gives its units its own score plus 100 unless told otherwise.
+  oomScores = {
+    ci = 1000;
+    builds = 500;
+    maintenance = 500;
+    agents = 300;
+  };
+  settings =
+    name: s:
+    (
+      if name == "services" then
+        {
+          MemoryMax = toString s.memory;
+        }
+        // lib.optionalAttrs (s ? high) { MemoryHigh = toString s.high; }
+        // lib.optionalAttrs (s ? swap) { MemorySwapMax = toString s.swap; }
+      else
+        { MemoryLow = toString s.floor; }
+    )
     // lib.optionalAttrs (s ? cpuWeight) { CPUWeight = s.cpuWeight; }
     // lib.optionalAttrs (s ? ioWeight) { IOWeight = s.ioWeight; };
   slices = config.fleetModel.slices;
   units = lib.mapAttrsToList (_: s: s.unit) slices;
+  # The classes' own slices, with their floors.
+  classUnits = lib.mapAttrsToList (name: s: {
+    inherit (s) unit;
+    floor = resolved.${name}.floor;
+  }) (lib.filterAttrs (name: _: name != "services" && name != "batch") slices);
+  # The slices that hold a class's slice by the dashes in its name and that no class or the batch is,
+  # such as fleet.slice: each protects the floors of the classes below it.
+  ancestors = lib.subtractLists units (
+    lib.unique (
+      lib.concatMap (
+        c:
+        let
+          parts = lib.splitString "-" c.unit;
+        in
+        map (n: lib.concatStringsSep "-" (lib.take n parts)) (lib.range 1 (lib.length parts - 1))
+      ) classUnits
+    )
+  );
+  floorBelow =
+    ancestor:
+    lib.foldl' (sum: c: sum + (if lib.hasPrefix "${ancestor}-" c.unit then c.floor else 0)) 0 classUnits;
 
   # A MemoryHigh stalls everything below its slice once the slice goes over. A job ends anyway, but a
   # unit that keeps running, such as an agent that holds a connection and the host's deploys, stops
@@ -44,21 +91,45 @@ let
   # systemd takes the last of several settings and ignores blank ones.
   sliceOf =
     s:
-    lib.findFirst (slice: slice != "") "system.slice" (
-      lib.reverseList (lib.toList (s.serviceConfig.Slice or [ ]))
+    lib.removeSuffix ".slice" (
+      lib.findFirst (slice: slice != "") "system.slice" (
+        lib.reverseList (lib.toList (s.serviceConfig.Slice or [ ]))
+      )
     );
+  enabled = lib.filterAttrs (_: s: s.enable) config.systemd.services;
   stalled = lib.filterAttrs (
+    _: s: keepsRunning s && lib.any (t: below t (sliceOf s)) throttled
+  ) enabled;
+  # The class whose slice holds a service, the deepest one where a class sits below another; null for
+  # the services', the batch's and other slices. Agents' work runs as user units and SSH sessions, which
+  # their manager and sshd score (realizers/nixos.nix at the repository root), so no service is checked
+  # there.
+  classOf =
+    s:
+    let
+      holding = lib.filterAttrs (
+        name: c: name != "services" && name != "batch" && name != "agents" && below c.unit (sliceOf s)
+      ) slices;
+    in
+    if holding == { } then
+      null
+    else
+      lib.last (lib.sortOn (name: lib.stringLength slices.${name}.unit) (lib.attrNames holding));
+  misscored = lib.filterAttrs (
     _: s:
-    s.enable && keepsRunning s && lib.any (t: below t (lib.removeSuffix ".slice" (sliceOf s))) throttled
-  ) config.systemd.services;
+    let
+      class = classOf s;
+    in
+    class != null && (s.serviceConfig.OOMScoreAdjust or 0) != slices.${class}.oomScoreAdjust
+  ) enabled;
 in
 {
   options.fleetModel.slices = lib.mkOption {
-    description = "The slice of each workload class this host budgets, and of its batch.";
+    description = "The slice of each workload class this host budgets, of its services and of its batch.";
     default = { };
     type = lib.types.attrsOf (
       lib.types.submodule (
-        { name, config, ... }:
+        { name, ... }:
         {
           options = {
             unit = lib.mkOption {
@@ -73,22 +144,34 @@ in
                   "fleet-${name}";
               description = "The slice's unit name without `.slice`. A class outside the batch may take an existing slice instead, such as `user` for everything logged-in users run.";
             };
+            floor = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.unsigned;
+              readOnly = true;
+              default = resolved.${name}.floor or null;
+              description = "Bytes the slice protects (MemoryLow); null for the services' slice.";
+            };
+            reach = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.unsigned;
+              readOnly = true;
+              default = resolved.${name}.reach or null;
+              description = "Bytes the class can reach while every other class holds only its floor, for consumers that need a most it may hold, such as a CI agent's memory.";
+            };
             each = lib.mkOption {
               type = lib.types.nullOr lib.types.ints.positive;
               readOnly = true;
               default = resolved.${name}.each or null;
-              description = "Bytes of the class's memory one job or session is planned at.";
+              description = "Bytes one of the class's units is planned at, such as a CI job without a measured peak.";
             };
             slots = lib.mkOption {
               type = lib.types.nullOr lib.types.ints.unsigned;
               readOnly = true;
-              default = if config.each == null then null else resolved.${name}.memory / config.each;
-              description = "How many jobs or sessions of `each` the class holds at once.";
+              default = resolved.${name}.slots or null;
+              description = "How many of the class's units run at once at most.";
             };
-            high = lib.mkOption {
-              type = lib.types.nullOr lib.types.ints.positive;
-              default = resolved.${name}.high or null;
-              description = "Bytes of the slice's MemoryHigh, by default the class's. Null where the slice also holds a unit that keeps running: the class's jobs' own slice then takes the class's MemoryHigh.";
+            oomScoreAdjust = lib.mkOption {
+              type = lib.types.ints.between (-1000) 1000;
+              default = oomScores.${name} or 0;
+              description = "The OOMScoreAdjust of the class's units, so the kernel kills CI first, then builds and maintenance, then agents, when the host runs out of memory.";
             };
           };
         }
@@ -111,17 +194,30 @@ in
     }) (lib.filter inBatch (lib.attrNames host.slices))
     ++ lib.mapAttrsToList (name: s: {
       assertion = false;
-      message = "${name} keeps running in ${sliceOf s}, below a MemoryHigh that stalls it whenever that slice goes over. Run it outside the class, or give the MemoryHigh only to a slice of the class's jobs (fleetModel.slices.<class>.high = null).";
-    }) stalled;
+      message = "${name} keeps running in ${sliceOf s}.slice, below a MemoryHigh that stalls it whenever that slice goes over. Run it outside the class, or give the MemoryHigh only to a slice of the class's jobs.";
+    }) stalled
+    ++ lib.mapAttrsToList (name: s: {
+      assertion = false;
+      message = "${name} runs in ${sliceOf s}.slice, ${classOf s}'s, at OOMScoreAdjust ${
+        toString (s.serviceConfig.OOMScoreAdjust or 0)
+      }: give it the class's ${
+        toString slices.${classOf s}.oomScoreAdjust
+      } (fleetModel.slices.${classOf s}.oomScoreAdjust), so the kernel kills the classes in their order.";
+    }) misscored;
 
     # A slice holds work that outlives a switch. When a later system drops or renames it, the switch
     # would stop it with everything still running in it.
-    systemd.slices = lib.mapAttrs' (
-      class: s:
-      lib.nameValuePair s.unit {
+    systemd.slices =
+      lib.mapAttrs' (
+        name: s:
+        lib.nameValuePair s.unit {
+          unitConfig.X-StopOnRemoval = false;
+          sliceConfig = settings name resolved.${name};
+        }
+      ) slices
+      // lib.genAttrs ancestors (ancestor: {
         unitConfig.X-StopOnRemoval = false;
-        sliceConfig = limits class resolved.${class};
-      }
-    ) slices;
+        sliceConfig.MemoryLow = toString (floorBelow ancestor);
+      });
   };
 }

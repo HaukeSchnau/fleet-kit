@@ -673,10 +673,10 @@
         "sqlite": [],
         "target": "object-store"
       },
-      "ceilings": 6442450944,
       "cpu": 4,
       "deployedBy": "infra",
       "domain": "core.example.net",
+      "floors": 4294967296,
       "health": {
         "http": [
           {
@@ -772,9 +772,8 @@
       ],
       "slices": {
         "builds": {
-          "high": 3865470566,
-          "memory": 4294967296,
-          "swap": 2147483648
+          "floor": 2147483648,
+          "reach": 6442450944
         },
         "services": {
           "memory": 1073741824
@@ -918,12 +917,12 @@
           "builds",
           "ci"
         ],
-        "memory": 10737418240
+        "floor": 6442450944
       },
-      "ceilings": 31406948352,
       "cpu": 16,
       "deployedBy": "infra",
       "domain": "desk.example.net",
+      "floors": 14227079168,
       "health": {
         "http": [],
         "units": []
@@ -1026,17 +1025,18 @@
       ],
       "slices": {
         "agents": {
-          "each": 4294967296,
-          "high": 15461882265,
-          "memory": 17179869184
+          "floor": 4294967296,
+          "reach": 24427626496
         },
         "builds": {
-          "memory": 8589934592
+          "floor": 2147483648,
+          "reach": 22280142848
         },
         "ci": {
           "each": 2147483648,
-          "high": 5798205849,
-          "memory": 6442450944
+          "floor": 4294967296,
+          "reach": 24427626496,
+          "slots": 3
         },
         "services": {
           "memory": 1342177280
@@ -1186,10 +1186,10 @@
         ],
         "target": "object-store"
       },
-      "ceilings": 5100273664,
       "cpu": 4,
       "deployedBy": "infra",
       "domain": "example.net",
+      "floors": 2952790016,
       "health": {
         "http": [],
         "units": []
@@ -1310,8 +1310,9 @@
       "slices": {
         "ci": {
           "each": 1073741824,
-          "high": 2899102924,
-          "memory": 3221225472
+          "floor": 1073741824,
+          "reach": 6710886400,
+          "slots": 3
         },
         "services": {
           "memory": 805306368
@@ -1443,8 +1444,8 @@
         "sqlite": [],
         "target": "object-store"
       },
-      "ceilings": 0,
       "deployedBy": "infra",
+      "floors": 0,
       "health": {
         "http": [],
         "units": []

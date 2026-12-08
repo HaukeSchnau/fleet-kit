@@ -28,7 +28,7 @@ const all = hosts({
     networks: { internet: { publicIngress: true }, tailnet: { address: "100.64.0.1" } },
     // Public resolvers answer for it, so it finds the others' names in /etc/hosts.
     tailscale: { ...server, acceptDns: false },
-    budgets: { ci: { memory: "3G", each: "1G" } },
+    budgets: { ci: { floor: "1G", each: "1G", slots: 3 } },
     state: { "ssh-host-keys": { path: "/etc/ssh", backup: "daily" } },
     // Its backup's repository password.
     secrets: ["backup/{host}/password"],
@@ -45,7 +45,7 @@ const all = hosts({
     resources: { cpu: 4, memory: "8G", reserve: "1G" },
     networks: { internet: {}, tailnet: { address: "100.64.0.2" } },
     tailscale: server,
-    budgets: { builds: { memory: "4G", swap: "2G" } },
+    budgets: { builds: { floor: "2G" } },
     // The forge's own probes come with it (services/forge).
     health: { units: ["sshd.service"] },
     state: {
@@ -65,9 +65,10 @@ const all = hosts({
     resources: { cpu: 16, memory: "32G", reserve: "2G" },
     networks: { "home-lan": { address: "192.168.1.10" }, tailnet: { address: "100.64.0.3" } },
     tailscale: { ...server, acceptRoutes: true },
-    budgets: { agents: { memory: "16G", each: "4G" }, ci: { memory: "6G", each: "2G" }, builds: { memory: "8G", high: "none" } },
-    // CI and builds rarely peak together, so they share one ceiling.
-    batch: { memory: "10G", high: "none", classes: ["ci", "builds"] },
+    // Each class keeps what one or two of its units need; above that each takes what is free.
+    budgets: { agents: { floor: "4G" }, ci: { floor: "4G", each: "2G", slots: 3 }, builds: { floor: "2G" } },
+    // CI and builds share a parent slice, which protects their floors together.
+    batch: { classes: ["ci", "builds"] },
   },
   laptop: {
     platform: "darwin",

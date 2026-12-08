@@ -45,13 +45,16 @@ export interface ResolvedHost {
   cpu?: number
   memory?: number
   reserve: number
-  /** reserve plus every top-level slice's ceiling, batch once; the capacity check compares it with memory. */
-  ceilings: number
+  /**
+   * What the host keeps for sure: its reserve, the services' budgets and every class's floor. The
+   * capacity check compares it with memory.
+   */
+  floors: number
   instances: string[]
-  /** One systemd slice per workload class; `services` holds a sub-slice per instance. */
-  slices: Partial<Record<"services" | HostClass, Slice>>
-  /** The parent slice that `classes` share. */
-  batch?: Slice & { classes: HostClass[] }
+  /** The services' slice, which sums their budgets; it holds a sub-slice per instance. */
+  slices: { services?: Slice } & Partial<Record<HostClass, ClassSlice>>
+  /** The parent slice that `classes` share, protecting their floors together. */
+  batch?: { floor: number; classes: HostClass[] }
   /** What this host's Caddy serves. */
   routes: ResolvedRoute[]
   /** State no service owns. */
@@ -312,13 +315,26 @@ export interface HostBackup {
 
 export interface Slice {
   memory: number
-  /** Absent when the class is unthrottled. */
+  /** Absent when the slice is unthrottled. */
   high?: number
   cpuWeight?: number
   ioWeight?: number
   swap?: number
-  /** Consumers derive slot counts from this: slots = floor(memory / each). */
+}
+
+/** A workload class's slice: a floor and no ceiling (ClassBudget). */
+export interface ClassSlice {
+  /** Bytes protected (MemoryLow). */
+  floor: number
+  /**
+   * Bytes the class can reach while every other class holds only its floor: the host's memory less its
+   * reserve, the services' budgets and the other floors. Absent where the host declares no memory.
+   */
+  reach?: number
   each?: number
+  slots?: number
+  cpuWeight?: number
+  ioWeight?: number
 }
 
 export interface Instance {

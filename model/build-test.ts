@@ -162,14 +162,14 @@ for (const [name, input, expected] of pushCases) {
     failed++
   }
 }
-// b lets its builds lock memory, which its builds class must bound.
+// b lets its builds lock memory, which needs a builds class to admit and score them.
 const locking = (builds: Size | undefined, b: Partial<Host> = {}): FleetInput => {
   const input = nixFleet({}, { lockMemory: true })
-  return { ...input, hosts: { ...input.hosts, b: { ...input.hosts.b, ...(builds && { budgets: { builds: { memory: builds } } }), ...b } } }
+  return { ...input, hosts: { ...input.hosts, b: { ...input.hosts.b, ...(builds && { budgets: { builds: { floor: builds } } }), ...b } } }
 }
 const lockCases: [string, FleetInput, string[]][] = [
   ["locked memory in a builds class", locking("6G"), []],
-  ["locked memory no builds class bounds", locking(undefined), ["nix:host:b:lockMemory"]],
+  ["locked memory without a builds class", locking(undefined), ["nix:host:b:lockMemory"]],
   ["locked memory on a Mac", locking("6G", { platform: "darwin", system: "aarch64-darwin" }), ["nix:host:b:lockMemory"]],
 ]
 for (const [name, input, expected] of lockCases) {
@@ -254,6 +254,27 @@ if (JSON.stringify(probes) !== JSON.stringify(want)) {
 const mine = build(fleet({ app: { host: ["a", "mac"], health: { a: { units: ["app.service"] } } } })).hosts.mac.health.units
 if (mine.length) {
   console.error(`mac probes ${JSON.stringify(mine)}, though only a's were declared`)
+  failed++
+}
+
+// A host keeps its reserve, its services' budgets and its classes' floors for sure, and each class can
+// reach what the other floors leave.
+const floored = (budgets: Host["budgets"], batch?: Host["batch"]) => {
+  const input = fleet({ cache: { host: "b", budget: { memory: "1G" } } })
+  const b: Host = { ...input.hosts.b, resources: { memory: "16G", reserve: "2G" }, budgets, ...(batch && { batch }) }
+  return build({ ...input, hosts: { ...input.hosts, b } })
+}
+const GiB = 2 ** 30
+const fitting = floored({ agents: { floor: "4G" }, ci: { floor: "3G", each: "2G", slots: 4 }, builds: { floor: "2G" } }, { classes: ["ci", "builds"] })
+const fitted = fitting.hosts.b
+const fitGot = { floors: fitted.floors / GiB, reach: fitted.slices.ci?.reach! / GiB, batch: fitted.batch?.floor! / GiB, slots: fitted.slices.ci?.slots, errors: fitting.findings.filter((f) => f.check === "capacity" && f.severity === "error").length }
+if (JSON.stringify(fitGot) !== JSON.stringify({ floors: 12, reach: 7, batch: 5, slots: 4, errors: 0 })) {
+  console.error(`floors that fit: found ${JSON.stringify(fitGot)}`)
+  failed++
+}
+const overIds = floored({ agents: { floor: "10G" }, ci: { floor: "4G" } }).findings.filter((f) => f.check === "capacity" && f.severity === "error").map((f) => f.id)
+if (JSON.stringify(overIds) !== JSON.stringify(["capacity:host:b:floors"])) {
+  console.error(`floors past the RAM: found ${JSON.stringify(overIds)}`)
   failed++
 }
 

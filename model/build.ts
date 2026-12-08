@@ -1,9 +1,9 @@
 // Resolves a FleetInput into fleet.json. Pure: the same input gives the same bytes.
 
-import type { Budget, FleetInput, Grant, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
+import type { Budget, ClassBudget, FleetInput, Grant, HostClass, Login, Realizer, Service, ServiceHealth, Size, State } from "./types.ts"
 import type {
-  Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedDns, ResolvedFleet, ResolvedGrant, ResolvedHost, ResolvedNix,
-  ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, SshServer, TailnetTest,
+  ClassSlice, Edge, Finding, HostBackup, Instance, ResolvedBuilder, ResolvedCache, ResolvedDns, ResolvedFleet, ResolvedGrant, ResolvedHost,
+  ResolvedNix, ResolvedRoute, ResolvedSecrets, ResolvedState, ResolvedTailnet, Slice, SshPeer, SshServer, TailnetTest,
 } from "./resolved.ts"
 
 const UNIT: Record<string, number> = { K: 2 ** 10, M: 2 ** 20, G: 2 ** 30, T: 2 ** 40 }
@@ -81,7 +81,7 @@ function closest(word: string, options: string[]): string | undefined {
   return best && best[1] <= Math.max(2, Math.floor(word.length / 3)) ? best[0] : undefined
 }
 
-function slice(b: Omit<Budget, "each"> & { each?: Size }): Slice {
+function slice(b: Budget): Slice {
   const memory = bytes(b.memory)
   return {
     memory,
@@ -89,9 +89,17 @@ function slice(b: Omit<Budget, "each"> & { each?: Size }): Slice {
     ...(b.cpuWeight !== undefined && { cpuWeight: b.cpuWeight }),
     ...(b.ioWeight !== undefined && { ioWeight: b.ioWeight }),
     ...(b.swap && { swap: bytes(b.swap) }),
-    ...(b.each && { each: bytes(b.each) }),
   }
 }
+
+/** A class's slice; its `reach` comes once the services' budgets are known (`checkCapacity`). */
+const classSlice = (b: ClassBudget): ClassSlice => ({
+  floor: bytes(b.floor),
+  ...(b.each && { each: bytes(b.each) }),
+  ...(b.slots !== undefined && { slots: b.slots }),
+  ...(b.cpuWeight !== undefined && { cpuWeight: b.cpuWeight }),
+  ...(b.ioWeight !== undefined && { ioWeight: b.ioWeight }),
+})
 
 /** Networks a connection from `consumer` to an address with this visibility can take: every network of
  *  kind internet for a public one, the network called tailnet for a tailnet one. */
@@ -144,7 +152,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     }
     if (h.provider && ref("references", `host:${name}`, "provider", h.provider, extNames)) edge("hostedBy", `host:${name}`, `ext:${h.provider}`, false)
     const slices: ResolvedHost["slices"] = {}
-    for (const [cls, b] of Object.entries(h.budgets ?? {}) as [HostClass, Budget][]) slices[cls] = slice(b)
+    for (const [cls, b] of Object.entries(h.budgets ?? {}) as [HostClass, ClassBudget][]) slices[cls] = classSlice(b)
     const state = Object.entries(h.state ?? {}).sort(byId).map(resolveState)
     for (const st of state) {
       const sid = `state:${name}:${st.name}`
@@ -162,9 +170,9 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       ...(h.resources.cpu && { cpu: h.resources.cpu }),
       ...(h.resources.memory && { memory: bytes(h.resources.memory) }),
       reserve: h.resources.reserve ? bytes(h.resources.reserve) : 0,
-      ceilings: 0,
+      floors: 0,
       instances: [], slices, routes: [], state,
-      ...(h.batch && { batch: { ...slice(h.batch), classes: [...new Set(h.batch.classes)].sort() } }),
+      ...(h.batch && { batch: { floor: 0, classes: [...new Set(h.batch.classes)].sort() } }),
       backup: { ...(input.backup && { target: input.backup.target }), paths: [], exclude: [], sqlite: [], postgres: [] },
       secrets: [], health: { units: (h.health?.units ?? []).map((unit) => ({ unit })), http: [] },
     }
@@ -498,7 +506,7 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
     else if (n.maxFree !== undefined && bytes(n.maxFree) < bytes(n.minFree!)) find("nix", "error", subject, `maxFree ${n.maxFree} is below minFree ${n.minFree}`, "maxFree")
     if (n.gc && !/^[1-9][0-9]*d$/.test(n.gc.keep)) find("nix", "error", subject, `gc.keep "${n.gc.keep}" is a number of days, such as "3d", as --delete-older-than takes it`, "gc")
     if (n.lockMemory && h.platform !== "nixos") find("nix", "error", subject, `lockMemory is nix-daemon's LimitMEMLOCK, which only NixOS sets`, "lockMemory")
-    else if (n.lockMemory && !own.slices.builds) find("nix", "error", subject, `${name}'s builds may lock memory, but no builds class bounds it`, "lockMemory")
+    else if (n.lockMemory && !own.slices.builds) find("nix", "error", subject, `${name}'s builds may lock memory, but it has no builds class to admit and score them`, "lockMemory")
     const builders: ResolvedBuilder[] = []
     for (const b of n.builders ?? []) {
       const what = b.host ?? b.address
@@ -969,25 +977,25 @@ function checkHealth(hosts: Record<string, ResolvedHost>, find: Find) {
 
 function checkCapacity(hosts: Record<string, ResolvedHost>, instances: Record<string, Instance>, find: Find) {
   for (const [name, h] of Object.entries(hosts)) {
-    const shared = new Set<string>(h.batch?.classes)
-    for (const cls of shared) {
-      const member = h.slices[cls as HostClass]
-      if (!member) find("capacity", "error", `host:${name}`, `batch shares ${cls}, which has no budget on ${name}`, `batch:${cls}`)
-      else if (member.memory > h.batch!.memory)
-        find("capacity", "error", `host:${name}`, `${cls}'s ceiling ${gib(member.memory)} is above batch's ${gib(h.batch!.memory)}, so it can never reach it`, `batch:${cls}`)
-    }
-    const top = Object.entries(h.slices).filter(([cls]) => !shared.has(cls))
-    h.ceilings = h.reserve + (h.batch?.memory ?? 0) + top.reduce((a, [, s]) => a + s.memory, 0)
+    const classes = (Object.entries(h.slices) as [string, ClassSlice | Slice][])
+      .filter((e): e is [HostClass, ClassSlice] => e[0] !== "services")
+      .sort(byId)
+    for (const cls of h.batch?.classes ?? [])
+      if (!h.slices[cls]) find("capacity", "error", `host:${name}`, `batch shares ${cls}, which has no budget on ${name}`, `batch:${cls}`)
+    if (h.batch) h.batch.floor = h.batch.classes.reduce((a, cls) => a + (h.slices[cls]?.floor ?? 0), 0)
+    const services = h.slices.services?.memory ?? 0
+    const floors = classes.reduce((a, [, s]) => a + s.floor, 0)
+    h.floors = h.reserve + services + floors
     const without = h.instances.filter((id) => !instances[id].slice && instances[id].realizer !== "runtime")
     if (without.length) find("capacity", "warn", `host:${name}`, `${without.length} of ${h.instances.length} services declare no budget: ${without.join(", ")}`, "budgets")
     if (h.memory === undefined) {
       find("capacity", "warn", `host:${name}`, `${name} declares no memory, so nothing on it can be checked`, "memory")
       continue
     }
-    const classes = top.sort(byId).map(([c, s]) => `${c} ${gib(s.memory)}`)
-    if (h.batch) classes.push(`batch ${gib(h.batch.memory)} for ${h.batch.classes.join(" and ")}`)
-    if (h.ceilings > h.memory)
-      find("capacity", "error", `host:${name}`, `ceilings add up to ${gib(h.ceilings)} (reserve ${gib(h.reserve)}, ${classes.join(", ")}) on ${gib(h.memory)}`, "ceilings")
+    for (const [, s] of classes) s.reach = Math.max(0, h.memory - h.reserve - services - (floors - s.floor))
+    const parts = [`reserve ${gib(h.reserve)}`, ...(services ? [`services ${gib(services)}`] : []), ...classes.map(([c, s]) => `${c} ${gib(s.floor)}`)]
+    if (h.floors > h.memory)
+      find("capacity", "error", `host:${name}`, `floors add up to ${gib(h.floors)} (${parts.join(", ")}) on ${gib(h.memory)}`, "floors")
   }
 }
 

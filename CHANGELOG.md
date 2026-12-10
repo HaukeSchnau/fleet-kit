@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 32, 2026-12-10
+
+- fix(darwin): every launchd job on the Macs waits for /nix/store before it starts
+
 ## Snapshot 31, 2026-12-08
 
 - feat(model): workload classes get protected floors and OOM scores instead of ceilings

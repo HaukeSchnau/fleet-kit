@@ -185,17 +185,17 @@ let
   mkAutostartDaemon =
     name: profile:
     lib.nameValuePair "wg-quick-${name}" {
+      command = lib.escapeShellArgs [
+        (lib.getExe' pkgs.wireguard-tools "wg-quick")
+        "up"
+        (fullConfigPath name)
+      ];
       serviceConfig = {
         EnvironmentVariables.PATH = "${pkgs.wireguard-tools}/bin:${pkgs.wireguard-go}/bin:${config.environment.systemPath}";
         KeepAlive = {
           NetworkState = true;
           SuccessfulExit = true;
         };
-        ProgramArguments = [
-          (lib.getExe' pkgs.wireguard-tools "wg-quick")
-          "up"
-          (fullConfigPath name)
-        ];
         RunAtLoad = true;
         StandardErrorPath = "${cfg.logDir}/wg-quick-${name}.log";
         StandardOutPath = "${cfg.logDir}/wg-quick-${name}.log";

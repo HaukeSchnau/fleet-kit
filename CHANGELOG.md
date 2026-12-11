@@ -3,6 +3,12 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 35, 2026-12-11
+
+- fix(storage): trim VDO roots daily and alert at 85% physical use
+- fix(storage): keep a suspending host awake through running oneshots, and reject a blank VDO reading
+- fix(storage): keep services.fstrim.enable = false as the opt-out from trims
+
 ## Snapshot 34, 2026-12-11
 
 - fix(slices): a devices class whose weights outrank builds and CI

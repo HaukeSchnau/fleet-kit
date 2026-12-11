@@ -65,6 +65,12 @@ adds LZ4 compression and block deduplication below the filesystem. Set `vdoRoot.
 `vdoRoot.device` and `vdoRoot.virtualSize`, the volume's logical size: the disk's size times the
 savings you expect.
 
+VDO frees a physical block only when the filesystem discards it, so the module trims the root
+daily instead of weekly, at `vdoRoot.trimAt` (midnight by default). Pick a time after the host's
+garbage collection and clear of its backups: a trim unmaps every free block, which takes from
+seconds to minutes. The trim isn't persistent, so one missed while the host was down waits for the
+next night.
+
 disko has no VDO type, so a hook in the volume group creates the pool. The logical size is larger
 than the disk, so watch physical usage:
 

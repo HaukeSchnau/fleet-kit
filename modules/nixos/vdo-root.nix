@@ -25,6 +25,16 @@ in
       example = "768G";
       description = "Logical size of the VDO volume: the physical size times the expected savings.";
     };
+    trimAt = lib.mkOption {
+      type = lib.types.str;
+      default = "daily";
+      example = "*-*-* 00:50:00";
+      description = ''
+        When the root is trimmed each day, in {manpage}`systemd.time(7)` calendar format. A trim
+        on VDO unmaps every free block, so pick an hour clear of the host's backups and other
+        heavy I/O, and after its garbage collection, whose deletions the trim then returns.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -83,6 +93,25 @@ in
             mountpoint = "/";
             mountOptions = [ "noatime" ];
           };
+        };
+      };
+    };
+
+    # VDO frees a physical block only when the filesystem discards it. Until a trim, whatever a
+    # deletion freed stays in use, so the pool fills while `df` shows room. The stock weekly
+    # timer is masked rather than rescheduled: a running timer whose OnCalendar changes fires
+    # the slot it missed since its last trigger at the switch, which would trim in the daytime.
+    # Not persistent, so a trim missed while the host was down waits for the next night.
+    # services.fstrim.enable = false still turns trimming off, fstrim.service included.
+    systemd.timers = lib.mkIf config.services.fstrim.enable {
+      fstrim.enable = false;
+      vdo-trim = {
+        description = "Trim the VDO root daily";
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = cfg.trimAt;
+          Unit = "fstrim.service";
+          AccuracySec = "1min";
         };
       };
     };

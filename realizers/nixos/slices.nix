@@ -32,6 +32,8 @@ let
     agents = 300;
     # A VM is a thread's to start again, and its locked memory makes it the largest process anyway.
     vms = 500;
+    # The simulators and emulators a device pool leases: an agent drives one as part of its session.
+    devices = 300;
   };
   settings =
     name: s:
@@ -186,7 +188,7 @@ in
             oomScoreAdjust = lib.mkOption {
               type = lib.types.ints.between (-1000) 1000;
               default = oomScores.${name} or 0;
-              description = "The OOMScoreAdjust of the class's units, so the kernel kills CI first, then builds, maintenance and VMs, then agents, when the host runs out of memory.";
+              description = "The OOMScoreAdjust of the class's units, so the kernel kills CI first, then builds, maintenance and VMs, then agents and devices, when the host runs out of memory.";
             };
           };
         }

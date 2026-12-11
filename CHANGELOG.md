@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 34, 2026-12-11
+
+- fix(slices): a devices class whose weights outrank builds and CI
+
 ## Snapshot 33, 2026-12-11
 
 - feat(vms): a vms class with a ceiling, whose units start only while the host has room

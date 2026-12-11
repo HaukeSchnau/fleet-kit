@@ -62,7 +62,7 @@ export interface ClassBudget {
 }
 
 /** Workload classes besides `services`, whose slice sums the services' own budgets. */
-export type HostClass = "agents" | "ci" | "builds" | "maintenance" | "vms"
+export type HostClass = "agents" | "ci" | "builds" | "maintenance" | "vms" | "devices"
 
 export interface HostNetwork {
   address?: string

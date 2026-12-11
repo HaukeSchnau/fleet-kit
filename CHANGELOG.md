@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 33, 2026-12-11
+
+- feat(vms): a vms class with a ceiling, whose units start only while the host has room
+
 ## Snapshot 32, 2026-12-10
 
 - fix(darwin): every launchd job on the Macs waits for /nix/store before it starts

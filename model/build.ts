@@ -95,6 +95,7 @@ function slice(b: Budget): Slice {
 /** A class's slice; its `reach` comes once the services' budgets are known (`checkCapacity`). */
 const classSlice = (b: ClassBudget): ClassSlice => ({
   floor: bytes(b.floor),
+  ...(b.ceiling && { ceiling: bytes(b.ceiling) }),
   ...(b.each && { each: bytes(b.each) }),
   ...(b.slots !== undefined && { slots: b.slots }),
   ...(b.cpuWeight !== undefined && { cpuWeight: b.cpuWeight }),
@@ -983,6 +984,8 @@ function checkCapacity(hosts: Record<string, ResolvedHost>, instances: Record<st
     for (const cls of h.batch?.classes ?? [])
       if (!h.slices[cls]) find("capacity", "error", `host:${name}`, `batch shares ${cls}, which has no budget on ${name}`, `batch:${cls}`)
     if (h.batch) h.batch.floor = h.batch.classes.reduce((a, cls) => a + (h.slices[cls]?.floor ?? 0), 0)
+    for (const [c, s] of classes)
+      if (s.ceiling !== undefined && s.floor > s.ceiling) find("capacity", "error", `host:${name}`, `${c}'s floor of ${gib(s.floor)} is above its ceiling of ${gib(s.ceiling)}`, `ceiling:${c}`)
     const services = h.slices.services?.memory ?? 0
     const floors = classes.reduce((a, [, s]) => a + s.floor, 0)
     h.floors = h.reserve + services + floors
@@ -992,7 +995,7 @@ function checkCapacity(hosts: Record<string, ResolvedHost>, instances: Record<st
       find("capacity", "warn", `host:${name}`, `${name} declares no memory, so nothing on it can be checked`, "memory")
       continue
     }
-    for (const [, s] of classes) s.reach = Math.max(0, h.memory - h.reserve - services - (floors - s.floor))
+    for (const [, s] of classes) s.reach = Math.min(s.ceiling ?? Infinity, Math.max(0, h.memory - h.reserve - services - (floors - s.floor)))
     const parts = [`reserve ${gib(h.reserve)}`, ...(services ? [`services ${gib(services)}`] : []), ...classes.map(([c, s]) => `${c} ${gib(s.floor)}`)]
     if (h.floors > h.memory)
       find("capacity", "error", `host:${name}`, `floors add up to ${gib(h.floors)} (${parts.join(", ")}) on ${gib(h.memory)}`, "floors")

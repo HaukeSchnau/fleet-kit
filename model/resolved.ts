@@ -322,13 +322,16 @@ export interface Slice {
   swap?: number
 }
 
-/** A workload class's slice: a floor and no ceiling (ClassBudget). */
+/** A workload class's slice: a floor, and a ceiling only where the class declares one (ClassBudget). */
 export interface ClassSlice {
   /** Bytes protected (MemoryLow). */
   floor: number
+  /** Bytes the class's units hold together at most (MemoryMax). */
+  ceiling?: number
   /**
    * Bytes the class can reach while every other class holds only its floor: the host's memory less its
-   * reserve, the services' budgets and the other floors. Absent where the host declares no memory.
+   * reserve, the services' budgets and the other floors, and no more than its ceiling. Absent where the
+   * host declares no memory.
    */
   reach?: number
   each?: number

@@ -337,10 +337,11 @@ function details() {
   if (inc.length) box.append(h("h4", {}, "Incoming"), list(inc, "in"))
 }
 
-/** A class's slice: its floor, what it reaches above it, and how its consumers size and count its units. */
+/** A class's slice: its floor, its ceiling, what it reaches, and how its consumers size and count its units. */
 function classFacts(sl) {
   return [
     `${gib(sl.floor)} floor`,
+    sl.ceiling ? `${gib(sl.ceiling)} ceiling` : null,
     sl.reach !== undefined ? `reaches ${gib(sl.reach)}` : null,
     sl.each ? `${gib(sl.each)} each` : null,
     sl.slots !== undefined ? `${sl.slots} slots` : null,

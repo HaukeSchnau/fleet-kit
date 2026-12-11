@@ -272,6 +272,18 @@ if (JSON.stringify(fitGot) !== JSON.stringify({ floors: 12, reach: 7, batch: 5, 
   console.error(`floors that fit: found ${JSON.stringify(fitGot)}`)
   failed++
 }
+// A class with a ceiling reaches no more than it, and its floor of 0 takes nothing from the others.
+const ceiled = floored({ agents: { floor: "4G" }, vms: { floor: "0G", ceiling: "8G" } }).hosts.b
+const ceilGot = { vms: ceiled.slices.vms?.reach! / GiB, agents: ceiled.slices.agents?.reach! / GiB, floors: ceiled.floors / GiB }
+if (JSON.stringify(ceilGot) !== JSON.stringify({ vms: 8, agents: 13, floors: 7 })) {
+  console.error(`a class with a ceiling: found ${JSON.stringify(ceilGot)}`)
+  failed++
+}
+const aboveIds = floored({ vms: { floor: "8G", ceiling: "4G" } }).findings.filter((f) => f.check === "capacity" && f.severity === "error").map((f) => f.id)
+if (JSON.stringify(aboveIds) !== JSON.stringify(["capacity:host:b:ceiling:vms"])) {
+  console.error(`a floor above its ceiling: found ${JSON.stringify(aboveIds)}`)
+  failed++
+}
 const overIds = floored({ agents: { floor: "10G" }, ci: { floor: "4G" } }).findings.filter((f) => f.check === "capacity" && f.severity === "error").map((f) => f.id)
 if (JSON.stringify(overIds) !== JSON.stringify(["capacity:host:b:floors"])) {
   console.error(`floors past the RAM: found ${JSON.stringify(overIds)}`)

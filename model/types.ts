@@ -45,8 +45,14 @@ export interface Budget {
  * kills by class (the NixOS realizer's OOM scores).
  */
 export interface ClassBudget {
-  /** Protected memory (MemoryLow). */
+  /** Protected memory (MemoryLow). "0G" for a class that should take nothing from the others while idle, such as VMs. */
   floor: Size
+  /**
+   * What the class's units hold together at most (MemoryMax), for a class whose units hold memory the
+   * kernel can't reclaim, such as VMs that lock their guest's RAM. Its units start only while the host
+   * has room for them (the NixOS realizer's VM admission), so the ceiling caps rather than reserves.
+   */
+  ceiling?: Size
   /** What one unit is planned at, for consumers that admit units by memory, such as a CI job without a measured peak. Caps nothing. */
   each?: Size
   /** How many units run at once at most, for consumers that count them, such as a CI agent's slots. Memory admits them; this bounds their CPU. */
@@ -56,7 +62,7 @@ export interface ClassBudget {
 }
 
 /** Workload classes besides `services`, whose slice sums the services' own budgets. */
-export type HostClass = "agents" | "ci" | "builds" | "maintenance"
+export type HostClass = "agents" | "ci" | "builds" | "maintenance" | "vms"
 
 export interface HostNetwork {
   address?: string

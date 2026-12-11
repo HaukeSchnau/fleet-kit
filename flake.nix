@@ -25,6 +25,7 @@
       ];
       forAll = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
       # Per system, the checks `f` gives, and on Linux the workspace checkouts' module's, which build homes.
+      # The vms class's VM test needs KVM, which the x86_64 builders have.
       checksFor =
         f:
         forAll (
@@ -33,6 +34,9 @@
           // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
             import ./modules/home-manager/workspace-repos/checks.nix { inherit home-manager pkgs self; }
           )
+          // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+            realizer-vms = import ./realizers/nixos/vms-test.nix { inherit pkgs example; };
+          }
         );
       example = builtins.fromJSON (builtins.readFile ./example/fleet.json);
       src = lib.fileset.toSource {
@@ -2174,13 +2178,18 @@
                       "root"
                       "${pkgs.tailscale}/bin/tailscale"
                     ]
-                ++ expect "the realized laptop's resolver/ts.net, which tailscaled writes" (
-                  daemon.environment.etc."resolver/ts.net".enable or true
-                ) false
-                ++ expect "whether the realized laptop's activation looks for nix-darwin's ts.net link" (
-                  lib.hasInfix "/etc/static/resolver/ts.net" daemon.system.activationScripts.preActivation.text
-                ) true
-                ++ expect "the realized app's activation before it starts" app.system.activationScripts.preActivation.text ""
+                ++
+                  expect "the realized laptop's resolver/ts.net, which tailscaled writes"
+                    (daemon.environment.etc."resolver/ts.net".enable or true)
+                    false
+                ++
+                  expect "whether the realized laptop's activation looks for nix-darwin's ts.net link"
+                    (lib.hasInfix "/etc/static/resolver/ts.net" daemon.system.activationScripts.preActivation.text)
+                    true
+                ++
+                  expect "the realized app's activation before it starts"
+                    app.system.activationScripts.preActivation.text
+                    ""
                 ++ expect "the realized app's failures" (failed app) [ ]
                 ++ expect "the realized app's tailscaled" app.services.tailscale.enable false
                 ++ expect "the realized app's /etc" app.environment.etc { }

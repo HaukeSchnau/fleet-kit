@@ -1,6 +1,8 @@
 # Realizes a NixOS host's workload classes: one systemd slice per class, sized from the host's entry of
-# fleet.json. A class's slice protects its floor (MemoryLow) and has no ceiling: above its floor the class
-# takes what is free, and the work that starts its units admits them by the host's free memory. The batch
+# fleet.json. A class's slice protects its floor (MemoryLow) and has no ceiling unless it declares one:
+# above its floor the class takes what is free, and the work that starts its units admits them by the
+# host's free memory. A class with a ceiling, such as VMs that lock their guest's memory, gets it as
+# MemoryMax (./vms.nix admits its units against it). The batch
 # is a parent slice, and the classes it lists are its children; its floor is theirs together, since the
 # kernel protects a cgroup only within its ancestors' memory.low. systemd nests a slice by the dashes in
 # its name, so fleet-batch.slice sits in fleet.slice, which gets the floors below it too. The services'
@@ -28,6 +30,8 @@ let
     builds = 500;
     maintenance = 500;
     agents = 300;
+    # A VM is a thread's to start again, and its locked memory makes it the largest process anyway.
+    vms = 500;
   };
   settings =
     name: s:
@@ -39,7 +43,10 @@ let
         // lib.optionalAttrs (s ? high) { MemoryHigh = toString s.high; }
         // lib.optionalAttrs (s ? swap) { MemorySwapMax = toString s.swap; }
       else
-        { MemoryLow = toString s.floor; }
+        {
+          MemoryLow = toString s.floor;
+        }
+        // lib.optionalAttrs (s ? ceiling) { MemoryMax = toString s.ceiling; }
     )
     // lib.optionalAttrs (s ? cpuWeight) { CPUWeight = s.cpuWeight; }
     // lib.optionalAttrs (s ? ioWeight) { IOWeight = s.ioWeight; };
@@ -65,7 +72,9 @@ let
   );
   floorBelow =
     ancestor:
-    lib.foldl' (sum: c: sum + (if lib.hasPrefix "${ancestor}-" c.unit then c.floor else 0)) 0 classUnits;
+    lib.foldl' (
+      sum: c: sum + (if lib.hasPrefix "${ancestor}-" c.unit then c.floor else 0)
+    ) 0 classUnits;
 
   # A MemoryHigh stalls everything below its slice once the slice goes over. A job ends anyway, but a
   # unit that keeps running, such as an agent that holds a connection and the host's deploys, stops
@@ -150,6 +159,12 @@ in
               default = resolved.${name}.floor or null;
               description = "Bytes the slice protects (MemoryLow); null for the services' slice.";
             };
+            ceiling = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.positive;
+              readOnly = true;
+              default = resolved.${name}.ceiling or null;
+              description = "Bytes the class's units hold together at most (MemoryMax); null where the class has no ceiling.";
+            };
             reach = lib.mkOption {
               type = lib.types.nullOr lib.types.ints.unsigned;
               readOnly = true;
@@ -171,7 +186,7 @@ in
             oomScoreAdjust = lib.mkOption {
               type = lib.types.ints.between (-1000) 1000;
               default = oomScores.${name} or 0;
-              description = "The OOMScoreAdjust of the class's units, so the kernel kills CI first, then builds and maintenance, then agents, when the host runs out of memory.";
+              description = "The OOMScoreAdjust of the class's units, so the kernel kills CI first, then builds, maintenance and VMs, then agents, when the host runs out of memory.";
             };
           };
         }

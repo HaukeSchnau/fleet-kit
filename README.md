@@ -37,7 +37,7 @@ needs only `typescript`.
 | `generators/` | Views of the resolved fleet, their D2, and a map of hosts, services, externals and repositories that work items can point at |
 | `explorer/` | A static page that renders every view of a `fleet.json` and simulates failures |
 | `realizers/model.nix` | A NixOS and nix-darwin module that gives each host its entry of `fleet.json` |
-| `realizers/nixos/` | NixOS modules that realize a host's entry: its workload classes as systemd slices with protected floors and OOM scores, its backup, its SSH, its Nix, its secrets, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
+| `realizers/nixos/` | NixOS modules that realize a host's entry: its workload classes as systemd slices with protected floors, ceilings where a class declares one, and OOM scores, its VMs' admission, its backup, its SSH, its Nix, its secrets, and the check of its deploy probes; `routes.nix`, imported on its own, its plain routes as Caddy sites and the check of its Caddy sites |
 | `realizers/darwin/` | nix-darwin modules that realize a Mac's entry where a host turns them on: its SSH, its Nix, its secrets and how it joins the tailnet, with the checks its activation runs; elsewhere they only compare the Mac with its entry |
 | `realizers/ssh-check.nix` | The SSH check both of them use; NixOS hosts also run `realizers/sshd-check.py` while they build, and realized Macs at the end of their activation |
 | `realizers/nix-check.nix` | The Nix check both of them use; NixOS hosts also run `realizers/nixos/nix-conf-check.py` while they build |

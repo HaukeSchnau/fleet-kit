@@ -328,6 +328,8 @@ export interface ClassSlice {
   floor: number
   /** Bytes the class's units hold together at most (MemoryMax). */
   ceiling?: number
+  /** Bytes the class's units hold in swap together at most (MemorySwapMax). */
+  swap?: number
   /**
    * Bytes the class can reach while every other class holds only its floor: the host's memory less its
    * reserve, the services' budgets and the other floors, and no more than its ceiling. Absent where the

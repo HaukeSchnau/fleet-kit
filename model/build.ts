@@ -96,6 +96,7 @@ function slice(b: Budget): Slice {
 const classSlice = (b: ClassBudget): ClassSlice => ({
   floor: bytes(b.floor),
   ...(b.ceiling && { ceiling: bytes(b.ceiling) }),
+  ...(b.swap && { swap: bytes(b.swap) }),
   ...(b.each && { each: bytes(b.each) }),
   ...(b.slots !== undefined && { slots: b.slots }),
   ...(b.cpuWeight !== undefined && { cpuWeight: b.cpuWeight }),

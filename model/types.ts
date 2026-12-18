@@ -49,10 +49,13 @@ export interface ClassBudget {
   floor: Size
   /**
    * What the class's units hold together at most (MemoryMax), for a class whose units hold memory the
-   * kernel can't reclaim, such as VMs that lock their guest's RAM. Its units start only while the host
-   * has room for them (the NixOS realizer's VM admission), so the ceiling caps rather than reserves.
+   * kernel can't reclaim, such as VMs that lock their guest's RAM, or whose units nothing admits, such as
+   * the builds other hosts send. The ceiling caps rather than reserves; above it the kernel kills inside
+   * the class.
    */
   ceiling?: Size
+  /** What the class's units hold in swap together at most (MemorySwapMax), so a ceiling doesn't move them into swap. */
+  swap?: Size
   /** What one unit is planned at, for consumers that admit units by memory, such as a CI job without a measured peak. Caps nothing. */
   each?: Size
   /** How many units run at once at most, for consumers that count them, such as a CI agent's slots. Memory admits them; this bounds their CPU. */
@@ -194,7 +197,7 @@ export interface HostNix<H extends string = string> {
   cores?: number
   /**
    * Its builds may lock memory, as a NixOS test's VMs do to keep theirs out of swap. Nothing swaps or
-   * reclaims locked memory, and no ceiling bounds it: the builds class's admission and OOM score do.
+   * reclaims locked memory: the builds class's ceiling, where it has one, and its OOM score bound it.
    * Without it, a build may lock the kernel's default of 8 MiB. NixOS only.
    */
   lockMemory?: boolean

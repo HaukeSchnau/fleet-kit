@@ -273,9 +273,9 @@ if (JSON.stringify(fitGot) !== JSON.stringify({ floors: 12, reach: 7, batch: 5, 
   failed++
 }
 // A class with a ceiling reaches no more than it, and its floor of 0 takes nothing from the others.
-const ceiled = floored({ agents: { floor: "4G" }, vms: { floor: "0G", ceiling: "8G" } }).hosts.b
-const ceilGot = { vms: ceiled.slices.vms?.reach! / GiB, agents: ceiled.slices.agents?.reach! / GiB, floors: ceiled.floors / GiB }
-if (JSON.stringify(ceilGot) !== JSON.stringify({ vms: 8, agents: 13, floors: 7 })) {
+const ceiled = floored({ agents: { floor: "4G" }, vms: { floor: "0G", ceiling: "8G", swap: "1G" } }).hosts.b
+const ceilGot = { vms: ceiled.slices.vms?.reach! / GiB, swap: ceiled.slices.vms?.swap! / GiB, agents: ceiled.slices.agents?.reach! / GiB, floors: ceiled.floors / GiB }
+if (JSON.stringify(ceilGot) !== JSON.stringify({ vms: 8, swap: 1, agents: 13, floors: 7 })) {
   console.error(`a class with a ceiling: found ${JSON.stringify(ceilGot)}`)
   failed++
 }

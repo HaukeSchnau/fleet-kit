@@ -2,7 +2,7 @@
 # fleet.json. A class's slice protects its floor (MemoryLow) and has no ceiling unless it declares one:
 # above its floor the class takes what is free, and the work that starts its units admits them by the
 # host's free memory. A class with a ceiling, such as VMs that lock their guest's memory, gets it as
-# MemoryMax (./vms.nix admits its units against it). The batch
+# MemoryMax (./vms.nix admits its units against it), and a class's `swap` becomes its MemorySwapMax. The batch
 # is a parent slice, and the classes it lists are its children; its floor is theirs together, since the
 # kernel protects a cgroup only within its ancestors' memory.low. systemd nests a slice by the dashes in
 # its name, so fleet-batch.slice sits in fleet.slice, which gets the floors below it too. The services'
@@ -43,13 +43,13 @@ let
           MemoryMax = toString s.memory;
         }
         // lib.optionalAttrs (s ? high) { MemoryHigh = toString s.high; }
-        // lib.optionalAttrs (s ? swap) { MemorySwapMax = toString s.swap; }
       else
         {
           MemoryLow = toString s.floor;
         }
         // lib.optionalAttrs (s ? ceiling) { MemoryMax = toString s.ceiling; }
     )
+    // lib.optionalAttrs (s ? swap) { MemorySwapMax = toString s.swap; }
     // lib.optionalAttrs (s ? cpuWeight) { CPUWeight = s.cpuWeight; }
     // lib.optionalAttrs (s ? ioWeight) { IOWeight = s.ioWeight; };
   slices = config.fleetModel.slices;

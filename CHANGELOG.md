@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 36, 2026-12-18
+
+- feat(model): a workload class can cap its swap
+
 ## Snapshot 35, 2026-12-11
 
 - fix(storage): trim VDO roots daily and alert at 85% physical use

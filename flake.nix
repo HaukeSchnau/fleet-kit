@@ -69,8 +69,8 @@
       packages = forAll (pkgs: {
         # Every view of the example as D2 and SVG. d2 lays out with ELK, which gives the same bytes
         # for the same input, so `nix build .#diagrams --rebuild` checks the output is deterministic.
-        diagrams = inSource pkgs "example-diagrams" [ pkgs.nodejs pkgs.d2 ] ''
-          node generators/diagrams.ts example/fleet.json $out
+        diagrams = inSource pkgs "example-diagrams" [ pkgs.bun pkgs.d2 ] ''
+          bun generators/diagrams.ts example/fleet.json $out
           for f in $out/*.d2; do
             d2 --layout=elk --pad 10 "$f" "''${f%.d2}.svg" 2>/dev/null
           done
@@ -88,13 +88,9 @@
       checks = checksFor (pkgs: {
         # Types, the build's tests, and an example/fleet.json that is fresh and has no errors, with
         # secrets files and copies that match it and a fresh tailnet policy.
-        lint = inSource pkgs "fleet-kit-lint" [ pkgs.nodejs pkgs.typescript ] ''
-          tsc -p .
-          node model/build-test.ts
-          node model/secrets-test.ts
-          node model/tailnet-test.ts
-          node model/dns-test.ts
-          node example/build.ts --check
+        lint = inSource pkgs "fleet-kit-lint" [ pkgs.bun pkgs.typescript ] ''
+          bun run check
+          bun run test
           touch $out
         '';
 
@@ -2213,7 +2209,7 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShellNoCC {
           packages = [
-            pkgs.nodejs
+            pkgs.bun
             pkgs.typescript
             pkgs.d2
           ];

@@ -1,5 +1,9 @@
 {
   "name": "fleet-kit",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p . && bun example/build.ts --check",
+    "test": "bun model/build-test.ts && bun model/secrets-test.ts && bun model/tailnet-test.ts && bun model/dns-test.ts"
+  }
 }

@@ -13,17 +13,17 @@ a machine that sleeps, or the forge can be needed to rebuild its own host.
 ## Commands
 
 ```sh
-nix develop                                          # node, tsc, d2
-node example/build.ts                                # write example/fleet.json, print findings
-node example/build.ts --check                        # fail when fleet.json is stale or has an error
-node generators/diagrams.ts example/fleet.json out   # every view as D2
-node generators/follow-up-map.ts example/fleet.json map.json   # the map work items point at
+nix develop                                          # bun, tsc, d2
+bun example/build.ts                                # write example/fleet.json, print findings
+bun example/build.ts --check                        # fail when fleet.json is stale or has an error
+bun generators/diagrams.ts example/fleet.json out   # every view as D2
+bun generators/follow-up-map.ts example/fleet.json map.json   # the map work items point at
 nix build .#diagrams                                 # the example's views as D2 and SVG
 nix build .#explorer                                 # the explorer with the example, ready to serve
 nix flake check                                      # types, the example, diagrams, explorer, realizers, modules
 ```
 
-Node 24 or newer runs the TypeScript directly. The model has no npm dependencies, so type checking
+Bun runs the TypeScript directly. The model has no npm dependencies, so type checking
 needs only `typescript`.
 
 ## Layout

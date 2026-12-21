@@ -1,4 +1,4 @@
-// node model/build-test.ts: the route, health, SSH and Nix checks' findings, probes, logins and builders on small fleets.
+// bun model/build-test.ts: the route, health, SSH and Nix checks' findings, probes, logins and builders on small fleets.
 // Exits 1 on a failure.
 import { build } from "./build.ts"
 import type { Builder, FleetInput, Grant, Host, HostNix, Service, Size } from "./types.ts"

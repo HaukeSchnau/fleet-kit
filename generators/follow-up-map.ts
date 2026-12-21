@@ -1,4 +1,4 @@
-// node generators/follow-up-map.ts <fleet.json> <out.json>: a map of the fleet that work items point
+// bun generators/follow-up-map.ts <fleet.json> <out.json>: a map of the fleet that work items point
 // at by node id, in the shape T3 Code's follow-ups read from T3CODE_FOLLOW_UP_MAP. Hosts are
 // `host:<name>`, their service instances `<service>@<host>` with the host as parent, externals
 // `ext:<name>` and repositories `repo:<name>`; the edges are the instances' uses.
@@ -17,7 +17,7 @@ type MapInput = {
 
 const [input, out] = process.argv.slice(2)
 if (!input || !out) {
-  console.error("usage: node generators/follow-up-map.ts <fleet.json> <out.json>")
+  console.error("usage: bun generators/follow-up-map.ts <fleet.json> <out.json>")
   process.exit(2)
 }
 const fleet: MapInput = JSON.parse(readFileSync(input, "utf8"))

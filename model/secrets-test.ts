@@ -1,4 +1,4 @@
-// node model/secrets-test.ts: the build's secrets findings and copies, the sops files' parser, the creation
+// bun model/secrets-test.ts: the build's secrets findings and copies, the sops files' parser, the creation
 // rules, and the repository check against made-up files. Exits 1 on a failure.
 import { build } from "./build.ts"
 import { checkSecrets, sopsConfig, sopsJson, sopsYaml, type Repository } from "./secrets.ts"

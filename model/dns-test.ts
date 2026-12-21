@@ -1,4 +1,4 @@
-// node model/dns-test.ts: public DNS for the zone from the routes, and the findings when a name wouldn't
+// bun model/dns-test.ts: public DNS for the zone from the routes, and the findings when a name wouldn't
 // resolve to the host that serves it. Exits 1 on a failure.
 import { build } from "./build.ts"
 import type { FleetInput, Host, Service } from "./types.ts"

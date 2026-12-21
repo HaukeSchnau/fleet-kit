@@ -1,4 +1,4 @@
-// node model/tailnet-test.ts: the build's tailnet findings, how hosts join, the policy's tests derived from
+// bun model/tailnet-test.ts: the build's tailnet findings, how hosts join, the policy's tests derived from
 // the fleet's connections and monitors, and the policy file's rendering. Exits 1 on a failure.
 import { build } from "./build.ts"
 import { hujson, tailnetPolicy } from "./tailnet.ts"

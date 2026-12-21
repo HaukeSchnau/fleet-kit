@@ -1,4 +1,4 @@
-// The example's tailnet policy. `node example/build.ts` writes tailnet-policy.hujson from it, with the
+// The example's tailnet policy. `bun example/build.ts` writes tailnet-policy.hujson from it, with the
 // parts that follow from the fleet where their markers stand.
 {
 	// Everyone on the tailnet reaches everything; the tests below say what the fleet needs of it.

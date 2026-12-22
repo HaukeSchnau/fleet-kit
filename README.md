@@ -13,7 +13,7 @@ a machine that sleeps, or the forge can be needed to rebuild its own host.
 ## Commands
 
 ```sh
-nix develop                                          # bun, tsc, d2
+nix develop                                          # bun, tsrs, d2
 bun example/build.ts                                # write example/fleet.json, print findings
 bun example/build.ts --check                        # fail when fleet.json is stale or has an error
 bun generators/diagrams.ts example/fleet.json out   # every view as D2
@@ -23,8 +23,9 @@ nix build .#explorer                                 # the explorer with the exa
 nix flake check                                      # types, the example, diagrams, explorer, realizers, modules
 ```
 
-Bun runs the TypeScript directly. The model has no npm dependencies, so type checking
-needs only `typescript`.
+Bun runs the TypeScript directly. The model has no npm dependencies. The type checker is tsrs, which
+`package.json` pins as its only devDependency; `tsrs.nix` builds it from the npm package that `bun.lock`
+records.
 
 ## Layout
 

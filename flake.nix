@@ -51,6 +51,7 @@
           ./tsconfig.json
         ];
       };
+      tsrs = pkgs: pkgs.callPackage ./tsrs.nix { };
       inSource =
         pkgs: name: inputs: script:
         pkgs.runCommand name { nativeBuildInputs = inputs; } ''
@@ -67,6 +68,7 @@
       nixosModules.vdoRoot = ./modules/nixos/vdo-root.nix;
 
       packages = forAll (pkgs: {
+        tsrs = tsrs pkgs;
         # Every view of the example as D2 and SVG. d2 lays out with ELK, which gives the same bytes
         # for the same input, so `nix build .#diagrams --rebuild` checks the output is deterministic.
         diagrams = inSource pkgs "example-diagrams" [ pkgs.bun pkgs.d2 ] ''
@@ -77,8 +79,8 @@
         '';
 
         # The explorer, a static page that renders the example's fleet.json.
-        explorer = inSource pkgs "example-explorer" [ pkgs.typescript ] ''
-          tsc --ignoreConfig generators/views.ts generators/d2.ts --outDir $out/lib --rootDir . \
+        explorer = inSource pkgs "example-explorer" [ (tsrs pkgs) ] ''
+          tsrs --ignoreConfig generators/views.ts generators/d2.ts --outDir $out/lib --rootDir . \
             --target es2022 --module es2022 --moduleResolution bundler --strict --types "" \
             --allowImportingTsExtensions --rewriteRelativeImportExtensions
           cp explorer/index.html explorer/explorer.js example/fleet.json $out/
@@ -88,7 +90,7 @@
       checks = checksFor (pkgs: {
         # Types, the build's tests, and an example/fleet.json that is fresh and has no errors, with
         # secrets files and copies that match it and a fresh tailnet policy.
-        lint = inSource pkgs "fleet-kit-lint" [ pkgs.bun pkgs.typescript ] ''
+        lint = inSource pkgs "fleet-kit-lint" [ pkgs.bun (tsrs pkgs) ] ''
           bun run check
           bun run test
           touch $out
@@ -2210,7 +2212,7 @@
         default = pkgs.mkShellNoCC {
           packages = [
             pkgs.bun
-            pkgs.typescript
+            (tsrs pkgs)
             pkgs.d2
           ];
         };

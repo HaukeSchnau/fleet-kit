@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc -p . && bun example/build.ts --check",
+    "check": "tsrs -p . && bun example/build.ts --check",
     "test": "bun model/build-test.ts && bun model/secrets-test.ts && bun model/tailnet-test.ts && bun model/dns-test.ts"
-  }
+  },
+  "devDependencies": {
+    "tsrs": "7.1.0-beta.tsrs4"
+  },
+  "trustedDependencies": []
 }

@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 38, 2026-12-22
+
+- build: type-check fleet and fleet-kit with tsrs
+
 ## Snapshot 37, 2026-12-21
 
 - build(model): run fleet and fleet-kit generators and checks on Bun

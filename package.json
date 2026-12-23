@@ -7,7 +7,7 @@
     "test": "bun model/build-test.ts && bun model/secrets-test.ts && bun model/tailnet-test.ts && bun model/dns-test.ts"
   },
   "devDependencies": {
-    "tsrs": "7.1.0-beta.tsrs4"
+    "tsrs": "7.1.0-rc.5"
   },
   "trustedDependencies": []
 }

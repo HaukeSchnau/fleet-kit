@@ -8,6 +8,11 @@
 # its name, so fleet-batch.slice sits in fleet.slice, which gets the floors below it too. The services'
 # slice keeps the sum of their own limits.
 #
+# A CPU or IO weight ranks a cgroup only among its siblings, so a slice that holds classes' slices gets
+# the highest weight among them. No class then has less than its own weight against the work outside, and
+# one that runs alone has at most its highest sibling's: classes that should yield to the agents all need
+# a lower weight than theirs.
+#
 # When the host runs out of memory anyway, the kernel kills by OOM score: CI first, then builds and
 # maintenance, then agents, and the system's services last. That order is best effort: the kernel adds
 # a process's `oomScoreAdjust` to its share of the host's memory, 1000 for all of it, so a process that
@@ -34,6 +39,13 @@ let
     vms = 500;
     # The simulators and emulators a device pool leases: an agent drives one as part of its session.
     devices = 300;
+  };
+  defaultWeight = 100;
+  # What a slice that holds these gets: the highest weight among them.
+  highest = attr: lib.foldl' (most: s: lib.max most (s.${attr} or defaultWeight)) 1;
+  weights = held: {
+    CPUWeight = highest "cpuWeight" held;
+    IOWeight = highest "ioWeight" held;
   };
   settings =
     name: s:
@@ -72,6 +84,14 @@ let
       ) classUnits
     )
   );
+  # The classes and the services below an ancestor, the batch's classes among them.
+  heldBelow =
+    ancestor:
+    lib.attrValues (
+      lib.filterAttrs (
+        name: _: name != "batch" && lib.hasPrefix "${ancestor}-" slices.${name}.unit
+      ) resolved
+    );
   floorBelow =
     ancestor:
     lib.foldl' (
@@ -229,12 +249,17 @@ in
         name: s:
         lib.nameValuePair s.unit {
           unitConfig.X-StopOnRemoval = false;
-          sliceConfig = settings name resolved.${name};
+          sliceConfig =
+            settings name resolved.${name}
+            // lib.optionalAttrs (name == "batch") (weights (map (class: resolved.${class}) batch.classes));
         }
       ) slices
       // lib.genAttrs ancestors (ancestor: {
         unitConfig.X-StopOnRemoval = false;
-        sliceConfig.MemoryLow = toString (floorBelow ancestor);
+        sliceConfig = {
+          MemoryLow = toString (floorBelow ancestor);
+        }
+        // weights (heldBelow ancestor);
       });
   };
 }

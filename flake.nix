@@ -210,6 +210,31 @@
             );
             failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
             moved = eval { fleetModel.slices.agents.unit = "user"; };
+            # Agents, services and VMs at the root, beside fleet.slice, as weights that rank the batch need them.
+            ranked = eval {
+              fleetModel = {
+                resolved = lib.mkForce (
+                  lib.recursiveUpdate example {
+                    hosts.desk.slices = {
+                      ci = {
+                        cpuWeight = 10;
+                        ioWeight = 10;
+                      };
+                      builds = {
+                        cpuWeight = 20;
+                        ioWeight = 1;
+                      };
+                    };
+                  }
+                );
+                slices.agents.unit = "user";
+                slices.services.unit = "services";
+              };
+            };
+            weightOf = c: name: {
+              cpu = c.systemd.slices.${name}.sliceConfig.CPUWeight or 100;
+              io = c.systemd.slices.${name}.sliceConfig.IOWeight or 100;
+            };
             strayed = eval { fleetModel.slices.ci.unit = "elsewhere"; };
             classes = lib.filterAttrs (name: _: name != "fleet-services") slices;
             problems =
@@ -245,6 +270,33 @@
               ) "ci isn't killed first, or agents not after builds"
               ++ lib.optional (failed desk != [ ]) "desk fails ${toString (failed desk)}"
               ++ lib.optional (stoppable != [ ]) "a later switch that drops ${toString stoppable} would stop it"
+              # The batch competes with the agents at the root only through the slices that hold it.
+              ++
+                map
+                  (
+                    name:
+                    "${name}.slice doesn't have its highest class's weights: ${builtins.toJSON (weightOf ranked name)}"
+                  )
+                  (
+                    lib.filter
+                      (
+                        name:
+                        weightOf ranked name != {
+                          cpu = 20;
+                          io = 10;
+                        }
+                      )
+                      [
+                        "fleet"
+                        "fleet-batch"
+                      ]
+                  )
+              ++ lib.optional (
+                weightOf desk "fleet" != {
+                  cpu = 100;
+                  io = 100;
+                }
+              ) "fleet.slice ranks below the agents and services it holds"
               ++ lib.optional (
                 !(moved.systemd.slices ? user) || moved.systemd.slices ? fleet-agents
               ) "agents didn't move to user.slice"

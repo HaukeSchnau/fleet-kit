@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 40, 2026-12-23
+
+- fix(slices): the batch yields to agents on every Linux host
+
 ## Snapshot 39, 2026-12-23
 
 - chore(deps): update toolchain

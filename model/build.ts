@@ -49,7 +49,7 @@ const budgetOn = (s: Service, host: string): Budget | undefined =>
   !s.budget ? undefined : "memory" in s.budget ? (s.budget as Budget) : (s.budget as Record<string, Budget | undefined>)[host]
 /** A service's health is one for every instance unless its keys are hosts. */
 const healthPerHost = (s: Service): Record<string, ServiceHealth | undefined> | undefined =>
-  s.health && !Object.keys(s.health).every((k) => k === "units" || k === "http" || k === "route")
+  s.health && !Object.keys(s.health).every((k) => k === "units" || k === "route")
     ? (s.health as Record<string, ServiceHealth | undefined>)
     : undefined
 const secretsOn = (s: Service, host: string): string[] =>
@@ -210,7 +210,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
         fqdn: r.fqdn ?? `${key}.${h.domain ?? input.zone}`, ...(r.port !== undefined && { port: r.port }), static: !!r.static,
         ...(r.root !== undefined && { root: r.root }), ...(r.browse && { browse: true as const }),
         ...(r.signIn !== undefined && { signIn: r.signIn }), ...(r.redirect !== undefined && { redirect: r.redirect }),
-        visibility: r.visibility, runtime: !!r.runtime, ...(r.custom !== undefined && { custom: r.custom }), instance: id,
+        visibility: r.visibility, runtime: !!r.runtime, ...(r.custom !== undefined && { custom: r.custom }),
+        ...(r.health && { health: r.health }), instance: id,
       }))
       routes.forEach((r, i) => {
         const key = routeEntries[i][0]
@@ -227,6 +228,8 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
           find("routes", "error", id, `${r.fqdn} redirects to ${r.redirect}, which must be https://<name>, on a route with nothing else behind it`, `${key}:redirect`)
         if (wildcard && !r.runtime && r.custom === undefined && (r.port !== undefined || r.static || r.redirect !== undefined || r.signIn !== undefined))
           find("routes", "error", id, `${r.fqdn} answers 404 for the names nothing serves below it; a port, files or a redirect make it custom`, `${key}:wildcard`)
+        if (r.health && (r.runtime || wildcard || !r.health.path.startsWith("/")))
+          find("routes", "error", id, `${r.fqdn}'s health needs a path that starts with /, on one name that a switch makes`, `${key}:health`)
         if (r.runtime && r.custom !== undefined) find("routes", "error", id, `${r.fqdn} is made at runtime, so no switch writes a site for custom to describe`, `${key}:custom`)
         else if (r.custom !== undefined && !r.custom.trim()) find("routes", "error", id, `${r.fqdn}'s custom names no reason for its site`, `${key}:custom`)
       })
@@ -271,24 +274,11 @@ export function build(input: FleetInput, options: BuildOptions = {}): ResolvedFl
       }
       const health = perHost ? perHost[host] : (s.health as ServiceHealth | undefined)
       for (const unit of health?.units ?? []) hosts[host].health.units.push({ unit, instance: id })
-      if (health?.http === undefined) {
-        if (health?.route !== undefined) find("health", "error", id, "health.route is set, but health.http isn't", "route")
-      } else {
-        const keys = routeEntries.map(([key]) => key)
-        const probe = (r: ResolvedRoute) => hosts[host].health.http.push({ instance: id, url: `https://${r.fqdn}${health.http}` })
-        if (!health.http.startsWith("/")) find("health", "error", id, `health.http "${health.http}" is a path and starts with /`, "http")
-        else if (health.route !== undefined) {
-          if (ref("health", id, "route", health.route, keys)) {
-            const r = routes[keys.indexOf(health.route)]
-            if (r.runtime) find("health", "error", id, `${r.fqdn} is made at runtime, not by the switch, so a deploy can't wait for it`, `route:${health.route}`)
-            else probe(r)
-          }
-        } else {
-          const made = routeEntries.filter(([, r]) => !r.runtime).map(([key]) => key)
-          if (made.length === 1) probe(routes[keys.indexOf(made[0])])
-          else if (!made.length) find("health", "error", id, `health.http is set, but ${name} has no route on ${host} to probe`)
-          else find("health", "error", id, `health.http needs health.route to pick one of ${made.join(", ")}`, "route")
-        }
+      if (health?.route !== undefined && ref("health", id, "route", health.route, routeEntries.map(([key]) => key))) {
+        const r = routes[routeEntries.findIndex(([key]) => key === health.route)]
+        if (r.runtime) find("health", "error", id, `${r.fqdn} is made at runtime, not by the switch, so a deploy can't wait for it`, `route:${health.route}`)
+        else if (r.health?.status) find("health", "error", id, `${r.fqdn} is healthy at ${r.health.status.join(" or ")}, but a deploy waits for 2xx`, `route:${health.route}`)
+        else hosts[host].health.http.push({ instance: id, url: `https://${r.fqdn}${r.health?.path ?? "/"}` })
       }
       // Unthrottled: a MemoryHigh stalls everything below it once the slice goes over, so one
       // service's growth would stall the others. Each service keeps its unit's own limits.

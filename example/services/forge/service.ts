@@ -3,7 +3,7 @@ import { service } from "../../define.ts"
 export default service({
   host: "core",
   description: "Git hosting, and the source every host rebuilds from",
-  routes: { git: { port: 3000, visibility: "tailnet" } },
+  routes: { git: { port: 3000, visibility: "tailnet", health: { path: "/api/healthz" } } },
   endpoints: { ssh: { protocol: "ssh", visibility: "tailnet" } },
   state: {
     repositories: { path: "/var/lib/forge", backup: "daily" },
@@ -13,5 +13,5 @@ export default service({
   secrets: ["forge/admin-token"],
   uses: ["ext:mirror"],
   budget: { memory: "1G" },
-  health: { http: "/api/healthz", units: ["forge.service"] },
+  health: { route: "git", units: ["forge.service"] },
 })

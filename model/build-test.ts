@@ -15,13 +15,10 @@ const fleet = (services: Record<string, Service>, health: Host["health"] = {}): 
 const routes = { api: { port: 8000, visibility: "local" }, ui: { port: 8001, visibility: "local" }, live: { visibility: "local", runtime: true } } as const
 
 const cases: [string, FleetInput, string[]][] = [
-  ["a route by its key", fleet({ web: { host: "a", routes, health: { http: "/health", route: "ui" } } }), []],
-  ["a route that doesn't exist", fleet({ web: { host: "a", routes, health: { http: "/health", route: "uii" } } }), ["health:web@a:route:uii"]],
-  ["several routes and none picked", fleet({ web: { host: "a", routes, health: { http: "/health" } } }), ["health:web@a:route"]],
-  ["a route made at runtime", fleet({ web: { host: "a", routes, health: { http: "/health", route: "live" } } }), ["health:web@a:route:live"]],
-  ["no route", fleet({ web: { host: "a", health: { http: "/health" } } }), ["health:web@a"]],
-  ["a route without a path", fleet({ web: { host: "a", routes, health: { route: "ui" } } }), ["health:web@a:route"]],
-  ["a path without its slash", fleet({ web: { host: "a", routes, health: { http: "health", route: "ui" } } }), ["health:web@a:http"]],
+  ["a route by its key", fleet({ web: { host: "a", routes, health: { route: "ui" } } }), []],
+  ["a route that doesn't exist", fleet({ web: { host: "a", routes, health: { route: "uii" } } }), ["health:web@a:route:uii"]],
+  ["a route made at runtime", fleet({ web: { host: "a", routes, health: { route: "live" } } }), ["health:web@a:route:live"]],
+  ["a deploy that waits for a 401", fleet({ web: { host: "a", routes: { ui: { ...routes.ui, health: { path: "/mcp", status: [401] } } }, health: { route: "ui" } } }), ["health:web@a:route:ui"]],
   ["a unit without its type", fleet({}, { units: ["caddy"] }), ["health:host:a:caddy"]],
   ["a unit on a Mac", fleet({ app: { host: ["a", "mac"], health: { units: ["app.service"] } } }), ["health:app@mac:app.service"]],
   ["a unit probed twice", fleet({ app: { host: "a", health: { units: ["app.service"] } } }, { units: ["app.service"] }), ["health:app@a:app.service:duplicate"]],
@@ -47,6 +44,9 @@ const routeCases: [string, FleetInput, string[]][] = [
   ["files from a relative root", fleet({ web: { host: "a", routes: { files: { visibility: "local", static: true, root: "srv" } } } }), ["routes:web@a:files:root"]],
   ["a listing without a root", fleet({ web: { host: "a", routes: { files: { visibility: "local", static: true, browse: true } } } }), ["routes:web@a:files:browse"]],
   ["a wildcard with a port", fleet({ web: { host: "a", routes: { all: { port: 9000, visibility: "local", fqdn: "*.x.example.net" } } } }), ["routes:web@a:all:wildcard"]],
+  ["a health path", fleet({ web: { host: "a", routes: { ui: { ...routes.ui, health: { path: "/mcp", status: [401] } } } } }), []],
+  ["a health path without its slash", fleet({ web: { host: "a", routes: { ui: { ...routes.ui, health: { path: "health" } } } } }), ["routes:web@a:ui:health"]],
+  ["a health path on a runtime route", fleet({ web: { host: "a", routes: { live: { ...routes.live, health: { path: "/health" } } } } }), ["routes:web@a:live:health"]],
 ]
 
 // Two Linux hosts on a tailnet, a key on each, and an account on each that the other's key logs in as.
@@ -245,7 +245,7 @@ if (JSON.stringify([split.a.routes.map((r) => r.fqdn), split.b.routes.map((r) =>
   failed++
 }
 
-const probes = build(fleet({ web: { host: "a", routes, health: { http: "/health", route: "ui", units: ["web.service"] } } }, { units: ["sshd.service"] })).hosts.a.health
+const probes = build(fleet({ web: { host: "a", routes: { ...routes, ui: { ...routes.ui, health: { path: "/health" } } }, health: { route: "ui", units: ["web.service"] } } }, { units: ["sshd.service"] })).hosts.a.health
 const want = { units: [{ unit: "sshd.service" }, { unit: "web.service", instance: "web@a" }], http: [{ instance: "web@a", url: "https://ui.a.example.net/health" }] }
 if (JSON.stringify(probes) !== JSON.stringify(want)) {
   console.error(`probes are ${JSON.stringify(probes)}, expected ${JSON.stringify(want)}`)

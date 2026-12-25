@@ -2,7 +2,7 @@
 // generators read. Every fact is resolved here: names are full, sizes are
 // bytes, references point at instances. Readers never derive fleet facts.
 
-import type { HostClass, Platform, Power, Realizer, StateKind, System, Visibility } from "./types.ts"
+import type { HostClass, Platform, Power, Realizer, RouteHealth, StateKind, System, Visibility } from "./types.ts"
 
 export interface ResolvedFleet {
   version: 1
@@ -372,6 +372,8 @@ export interface ResolvedRoute {
   runtime: boolean
   /** Why a module writes the site instead of the realizer. */
   custom?: string
+  /** What monitors ask, when that isn't `/`, and the only status codes that count, when they aren't theirs. */
+  health?: RouteHealth
   instance: string
 }
 

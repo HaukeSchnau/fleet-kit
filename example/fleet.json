@@ -748,6 +748,9 @@
       "routes": [
         {
           "fqdn": "git.core.example.net",
+          "health": {
+            "path": "/api/healthz"
+          },
           "instance": "forge@core",
           "port": 3000,
           "runtime": false,
@@ -1797,6 +1800,9 @@
       "routes": [
         {
           "fqdn": "git.core.example.net",
+          "health": {
+            "path": "/api/healthz"
+          },
           "instance": "forge@core",
           "port": 3000,
           "runtime": false,

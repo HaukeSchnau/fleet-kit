@@ -391,6 +391,17 @@ export interface Route<H extends string = string> {
   custom?: string
   /** The hosts that serve it, when only some of the service's do. */
   hosts?: H[]
+  /** How it shows that it works, when `/` doesn't: monitors ask this, and so does a deploy that waits
+   *  for the route (ServiceHealth.route). A runtime route's controller knows it instead. */
+  health?: RouteHealth
+}
+
+export interface RouteHealth {
+  /** The path to ask, from its first slash. */
+  path: string
+  /** The only status codes that count, when the healthy answer is an error, such as 401 from a path that
+   *  asks for a sign-in. */
+  status?: number[]
 }
 
 /** A port a service listens on directly, without Caddy in front (SSH, a TCP API, a builder). */
@@ -446,11 +457,9 @@ export interface Health {
 
 export interface ServiceHealth extends Health {
   /**
-   * A path on one of the service's routes that must answer 2xx, asked from the host itself, so the
-   * request goes through the host's Caddy.
+   * The key of a route of the service whose health path, or `/`, must answer 2xx, asked from the host
+   * itself, so the request goes through the host's Caddy.
    */
-  http?: string
-  /** The key of the route `http` asks, when the service has more than one. */
   route?: string
 }
 

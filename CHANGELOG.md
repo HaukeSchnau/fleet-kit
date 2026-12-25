@@ -3,6 +3,11 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 41, 2026-12-25
+
+- fix(alerts): critical alerts are red only when something is wrong
+- fix(alerts): the Notion gateway's probe asks the gateway, not Notion
+
 ## Snapshot 40, 2026-12-23
 
 - fix(slices): the batch yields to agents on every Linux host

@@ -63,8 +63,8 @@ files the job would read that nothing declares, leaves them out, and counts them
 `restic_backup_undeclared_databases`.
 
 A host's and a service's `health` say what must hold after a switch, or the host's deploy goes back to
-the system it ran: systemd units that must be active, and a path on one of the service's routes that
-must answer 2xx when the host asks it through its own Caddy. The build gathers them per host into
+the system it ran: systemd units that must be active, and one of the service's routes, which must
+answer 2xx when the host asks it through its own Caddy. The build gathers them per host into
 `fleet.json` (`hosts.<host>.health`) for the deploy to read. Its `health` check finds a route that
 doesn't exist or that only appears at runtime, units on a darwin host, and a unit probed twice, and
 the NixOS realizer refuses a host whose probes name a unit it doesn't have.
@@ -77,7 +77,10 @@ wildcard, `*.<name>`, which holds the certificate for the runtime routes below i
 each host's Caddy also serves the wildcard of its own `domain`. A route with `signIn: "proxy"` goes
 behind the fleet's sign-in proxy, which the fleet's own adapter puts in front of its port. A route
 that needs more says why in `custom`, and a module of the service writes its site; so does a
-`static` one without a `root`. A `runtime` route is made by a controller without a switch. An
+`static` one without a `root`. A route whose `/` doesn't show that it works names the path that does
+in `health`, with the status codes that count when a healthy answer is an error, such as 401; the
+deploy above and the fleet's monitors ask that path. A `runtime` route is made by a controller
+without a switch. An
 endpoint whose port Caddy holds in the service's place says what Caddy passes on in `caddy`. The
 realizer takes the `tls` block of the wildcards' sites from `fleetModel.routes.tls`. The realizer refuses a host
 whose Caddy serves a site nothing declares, or misses one that is declared. It writes the sites into

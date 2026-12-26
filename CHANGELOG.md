@@ -3,6 +3,10 @@
 Each snapshot squashes the commits that changed this tree in the private repository it is
 published from, and lists their subjects.
 
+## Snapshot 42, 2026-12-26
+
+- chore(deps): update toolchain
+
 ## Snapshot 41, 2026-12-25
 
 - fix(alerts): critical alerts are red only when something is wrong
